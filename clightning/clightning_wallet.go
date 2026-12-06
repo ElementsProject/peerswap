@@ -13,6 +13,25 @@ import (
 	"github.com/elementsproject/peerswap/version"
 )
 
+func (cl *ClightningClient) ProbeOpeningTransaction(swapParams *swap.OpeningParams) error {
+	addr, err := cl.bitcoinChain.CreateOpeningAddress(swapParams, onchain.BitcoinCsv)
+	if err != nil {
+		return err
+	}
+	outputs := []*glightning.Outputs{
+		{
+			Address: addr,
+			Satoshi: swapParams.Amount,
+		},
+	}
+	prepRes, err := cl.glightning.PrepareTx(outputs, &glightning.FeeRate{Directive: glightning.Urgent}, nil)
+	if err != nil {
+		return err
+	}
+	_, _ = cl.glightning.DiscardTx(prepRes.TxId)
+	return nil
+}
+
 func (cl *ClightningClient) CreateOpeningTransaction(swapParams *swap.OpeningParams) (unpreparedTxHex, address, txId string, fee uint64, vout uint32, err error) {
 	addr, err := cl.bitcoinChain.CreateOpeningAddress(swapParams, onchain.BitcoinCsv)
 	if err != nil {

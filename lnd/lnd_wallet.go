@@ -16,6 +16,29 @@ import (
 	"github.com/lightningnetwork/lnd/lnrpc/walletrpc"
 )
 
+func (l *Client) ProbeOpeningTransaction(swapParams *swap.OpeningParams) error {
+	addr, err := l.bitcoinOnChain.CreateOpeningAddress(swapParams, onchain.BitcoinCsv)
+	if err != nil {
+		return err
+	}
+	fundRes, err := l.walletClient.FundPsbt(l.ctx, &walletrpc.FundPsbtRequest{
+		Template: &walletrpc.FundPsbtRequest_Raw{Raw: &walletrpc.TxTemplate{
+			Outputs: map[string]uint64{addr: swapParams.Amount},
+		}},
+		Fees: &walletrpc.FundPsbtRequest_TargetConf{TargetConf: 3},
+	})
+	if err != nil {
+		return err
+	}
+	for _, lock := range fundRes.LockedUtxos {
+		_, _ = l.walletClient.ReleaseOutput(l.ctx, &walletrpc.ReleaseOutputRequest{
+			Id:       lock.Id,
+			Outpoint: lock.Outpoint,
+		})
+	}
+	return nil
+}
+
 func (l *Client) CreateOpeningTransaction(swapParams *swap.OpeningParams) (rawTxHex, address, txId string, fee uint64, vout uint32, err error) {
 	addr, err := l.bitcoinOnChain.CreateOpeningAddress(swapParams, onchain.BitcoinCsv)
 	if err != nil {

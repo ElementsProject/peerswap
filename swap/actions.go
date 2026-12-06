@@ -473,6 +473,28 @@ func (c *CreateSwapOutFromRequestAction) Execute(services *SwapServices, swap *S
 		return swap.HandleError(errors.New("insufficient walletbalance"))
 	}
 
+	if prober, ok := wallet.(interface {
+		ProbeOpeningTransaction(*OpeningParams) error
+	}); ok {
+		policy, err := swap.getTimelockPolicy()
+		if err != nil {
+			return swap.HandleError(err)
+		}
+		probePreimage, err := lightning.GetPreimage()
+		if err != nil {
+			return swap.HandleError(err)
+		}
+		if err := prober.ProbeOpeningTransaction(&OpeningParams{
+			TakerPubkey:      swap.GetTakerPubkey(),
+			MakerPubkey:      hex.EncodeToString(swap.GetPrivkey().PubKey().SerializeCompressed()),
+			ClaimPaymentHash: probePreimage.Hash().String(),
+			Amount:           swap.GetOpeningTXAmount(),
+			CSV:              policy.CSV,
+		}); err != nil {
+			return swap.HandleError(fmt.Errorf("cannot fund opening tx: %w", err))
+		}
+	}
+
 	// Construct memo
 	memo := fmt.Sprintf("peerswap %s %s %s %s", swap.GetChain(), INVOICE_FEE, swap.GetScidInBoltFormat(), swap.GetId())
 
