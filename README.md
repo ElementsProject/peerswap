@@ -1,3 +1,21 @@
+> [!WARNING]
+> **PeerSwap will reach end of life on April 30, 2027.**
+>
+> PeerSwap does peer-to-peer atomic swaps that rebalance Lightning channels using on-chain bitcoin or LBTC. We have decided to retire PeerSwap and focus on other Lightning infrastructure. Because PeerSwap handles real funds, we are winding it down carefully rather than just letting development stop.
+>
+> If you run PeerSwap, upgrade to v7.0.2, stop starting new swaps, and disable incoming swap requests so your node does not accept new swaps from peers. v7.0.2 fixes the issues in the security advisories published on GitHub (https://github.com/ElementsProject/peerswap/security/advisories). New issues have been reported since, and some of them can put funds at risk. We are putting the limited time we have for PeerSwap into the most serious confirmed ones, and we cannot promise all of them will be fixed.
+>
+> To disable incoming swap requests:
+>
+> - Core Lightning: `lightning-cli peerswap-allowswaprequests 0`
+> - LND: `pscli allowswaprequests --allow_swaps=false`
+>
+> Let your open swaps finish or refund, and keep your node online until they do. Once you have no open swaps, we recommend you stop running PeerSwap.
+>
+> Until April 30, 2027, we will only ship critical bug fixes and security fixes. After that, we will archive the repository. The code will stay public under the MIT license, and anyone who wants to fork it and keep it going is free to.
+>
+> Thank you to Yusuke Shimizu for maintaining PeerSwap, to everyone who contributed to the project or ran it, and to the researchers who reported issues responsibly.
+
 > [!CAUTION]
 > **Liquid network security incident — new L-BTC swaps disabled in v7.0.1.**
 >
@@ -62,7 +80,7 @@ PeerSwap allows two different types of swaps:
 - [Swap-in:](./docs/peer-protocol.md#summary) trading an onchain-asset for Lightning outbound liquidity
 - [Swap-out:](./docs/peer-protocol.md#summary-1) trading an onchain-asset for Lightning inbound liquidity
 
-We have a detailed [Spec-draft](./docs/peer-protocol.md) available for review and reimplementation. An interoperable second implementation and discussions toward the next protocol upgrade are currently underway.
+We have a detailed [Spec-draft](./docs/peer-protocol.md) available for review and reimplementation.
 
 ## Get Involved
 Join our Discord to meet other PeerSwap node operators, for support, or to get involved with development as we work toward adding more features and usability improvements.
