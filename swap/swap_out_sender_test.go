@@ -213,11 +213,22 @@ type dummyStore struct {
 }
 
 func (d *dummyStore) ListAll() ([]*SwapStateMachine, error) {
-	panic("implement me")
+	var swaps []*SwapStateMachine
+	for _, swap := range d.dataMap {
+		swaps = append(swaps, swap)
+	}
+	return swaps, nil
 }
 
 func (d *dummyStore) ListAllByPeer(peer string) ([]*SwapStateMachine, error) {
 	panic("implement me")
+}
+
+func (d *dummyStore) Create(data *SwapStateMachine) error {
+	if _, ok := d.dataMap[data.SwapId.String()]; ok {
+		return ErrAlreadyExists
+	}
+	return d.UpdateData(data)
 }
 
 func (d *dummyStore) UpdateData(data *SwapStateMachine) error {

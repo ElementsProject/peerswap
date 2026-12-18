@@ -63,6 +63,8 @@ type State struct {
 }
 
 type Store interface {
+	// Create reserves a previously unused ID. UpdateData only updates existing swaps.
+	Create(data *SwapStateMachine) error
 	UpdateData(data *SwapStateMachine) error
 	GetData(id string) (*SwapStateMachine, error)
 	ListAll() ([]*SwapStateMachine, error)
@@ -182,28 +184,28 @@ func (s *SwapStateMachine) EventIsValid(event EventType) bool {
 func (s *SwapStateMachine) SendEvent(event EventType, eventCtx EventContext) (bool, error) {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
-	return s.sendEventLocked(event, eventCtx)
+	return s.sendEventLocked(event, eventCtx, nil)
 }
 
+// Only the service starting a new swap supplies create. Its first durable
+// state must be recoverable before any action can run or send a message.
+//
 //nolint:cyclop,gocognit // Preserve the existing event loop while sharing its lock with recovery.
-func (s *SwapStateMachine) sendEventLocked(event EventType, eventCtx EventContext) (bool, error) {
+func (s *SwapStateMachine) sendEventLocked(
+	event EventType,
+	eventCtx EventContext,
+	create func(*SwapStateMachine) error,
+) (bool, error) {
 	if event == Event_Done {
 		return true, nil
 	}
-	var err error
 
 	// validate and apply event context
 	if eventCtx != nil {
-		err = eventCtx.Validate(s.Data)
-		if err != nil {
-			s.mutex.Unlock()
-			log.Infof("Message validation error: %v on msg %v", err, eventCtx)
-			res, err := s.SendEvent(Event_OnInvalid_Message, nil)
-			s.mutex.Lock()
-			return res, err
-		}
-		err = eventCtx.ApplyToSwapData(s.Data)
-		if err != nil {
+		if err := eventCtx.Validate(s.Data); err != nil {
+			log.Infof("Message validation error: %v", err)
+			event = Event_OnInvalid_Message
+		} else if err := eventCtx.ApplyToSwapData(s.Data); err != nil {
 			if event == Event_OnSwapOutStarted || event == Event_SwapInSender_OnSwapInRequested {
 				return true, err
 			}
@@ -211,9 +213,10 @@ func (s *SwapStateMachine) sendEventLocked(event EventType, eventCtx EventContex
 		}
 	}
 
-	err = s.swapServices.swapStore.UpdateData(s)
-	if err != nil {
-		return false, err
+	if create == nil {
+		if err := s.swapServices.swapStore.UpdateData(s); err != nil {
+			return false, err
+		}
 	}
 
 	for {
@@ -235,6 +238,13 @@ func (s *SwapStateMachine) sendEventLocked(event EventType, eventCtx EventContex
 		s.Previous = s.Current
 		s.setState(nextState)
 		s.Data.SetState(nextState)
+
+		if create != nil {
+			if err := create(s); err != nil {
+				return false, err
+			}
+			create = nil
+		}
 
 		// Print Swap information
 		s.logSwapInfo()
@@ -292,7 +302,7 @@ func (s *SwapStateMachine) Recover() (bool, error) {
 		return false, ErrFsmConfig
 	}
 	if state.FailOnrecover {
-		return s.sendEventLocked(Event_ActionFailed, nil)
+		return s.sendEventLocked(Event_ActionFailed, nil, nil)
 	}
 
 	nextEvent := state.Action.Execute(s.swapServices, s.Data)
@@ -303,7 +313,7 @@ func (s *SwapStateMachine) Recover() (bool, error) {
 	if nextEvent == NoOp {
 		return false, nil
 	}
-	return s.sendEventLocked(nextEvent, nil)
+	return s.sendEventLocked(nextEvent, nil, nil)
 }
 
 // IsFinished returns true if the swap is already finished

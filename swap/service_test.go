@@ -27,6 +27,8 @@ func Test_GoodCase(t *testing.T) {
 
 	aliceSwapService := getTestSetup(t, initiator)
 	bobSwapService := getTestSetup(t, peer)
+	aliceSwapService.swapServices.swapStore = openSwapStore(t, path.Join(t.TempDir(), "alice.db"))
+	bobSwapService.swapServices.swapStore = openSwapStore(t, path.Join(t.TempDir(), "bob.db"))
 	aliceSwapService.swapServices.messenger.(*ConnectedMessenger).other = bobSwapService.swapServices.messenger.(*ConnectedMessenger)
 	bobSwapService.swapServices.messenger.(*ConnectedMessenger).other = aliceSwapService.swapServices.messenger.(*ConnectedMessenger)
 
@@ -73,6 +75,11 @@ func Test_GoodCase(t *testing.T) {
 	// trigger bob payment received
 	bobSwapService.swapServices.lightning.(*dummyLightningClient).TriggerPayment(bobSwap.SwapId.String(), INVOICE_CLAIM)
 	assert.Equal(t, State_ClaimedPreimage, bobSwap.Current)
+	for _, service := range []*SwapService{aliceSwapService, bobSwapService} {
+		saved, err := service.GetSwap(aliceSwap.SwapId.String())
+		require.NoError(t, err)
+		require.Equal(t, State_ClaimedPreimage, saved.Current)
+	}
 }
 
 func Test_FeePaymentFailed(t *testing.T) {
@@ -184,7 +191,8 @@ func Test_ClaimPaymentFailedCoopClose(t *testing.T) {
 func Test_OnlyOneActiveSwapPerChannel(t *testing.T) {
 	service := getTestSetup(t, "alice")
 	swapId := NewSwapId()
-	service.lockSwap(swapId.String(), "channelID", &SwapStateMachine{
+	const channel = "539268x845x1"
+	require.NoError(t, service.createSwap(&SwapStateMachine{
 		SwapId: swapId,
 		Data: &SwapData{
 			FSMState:         "",
@@ -202,7 +210,7 @@ func Test_OnlyOneActiveSwapPerChannel(t *testing.T) {
 			CancelMessage:    "",
 			LastErr:          nil,
 			LastErrString:    "",
-			SwapInRequest:    &SwapInRequestMessage{Scid: "channelID"},
+			SwapInRequest:    &SwapInRequestMessage{Scid: "539268:845:1"},
 		},
 		Type:     0,
 		Role:     0,
@@ -226,16 +234,16 @@ func Test_OnlyOneActiveSwapPerChannel(t *testing.T) {
 		},
 		retries:  0,
 		failures: 0,
-	})
+	}))
 
-	_, err := service.SwapOut("peer", "btc", "channelID", "alice", uint64(100000), 0)
+	_, err := service.SwapOut("peer", "btc", channel, "alice", uint64(100000), 0)
 	assert.Error(t, err, "expected error")
-	assert.ErrorIs(t, err, ActiveSwapError{channelId: "channelID", swapId: swapId.String()})
+	assert.ErrorIs(t, err, ActiveSwapError{channelId: channel, swapId: swapId.String()})
 	t.Logf("Got Error: %s", err.Error())
 
-	_, err = service.SwapIn("peer", "btc", "channelID", "alice", uint64(100000), 0)
+	_, err = service.SwapIn("peer", "btc", channel, "alice", uint64(100000), 0)
 	assert.Error(t, err, "expected error")
-	assert.ErrorIs(t, err, ActiveSwapError{channelId: "channelID", swapId: swapId.String()})
+	assert.ErrorIs(t, err, ActiveSwapError{channelId: channel, swapId: swapId.String()})
 	t.Logf("Got Error: %s", err.Error())
 }
 
@@ -344,7 +352,7 @@ func TestTimeout(t *testing.T) {
 	sws.Start()
 
 	fsm := newSwapInSenderFSM(sws.swapServices, "alice", "bob")
-	sws.lockSwap(fsm.SwapId.String(), fsm.Data.GetScid(), fsm)
+	require.NoError(t, sws.createSwap(fsm))
 
 	fsm.Current = State_SwapInSender_AwaitAgreement
 	sws.swapServices.toService.addNewTimeOut(context.Background(), 10*time.Millisecond, fsm.SwapId.String())

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 
 	"github.com/elementsproject/peerswap/log"
@@ -55,9 +56,11 @@ func ErrReceivedMessageFromUnexpectedPeer(peerId string, swapId *SwapId) error {
 type SwapService struct {
 	swapServices *SwapServices
 
-	activeSwaps    map[string]*SwapStateMachine
-	BitcoinEnabled bool
-	LiquidEnabled  bool
+	activeSwaps     map[string]*SwapStateMachine
+	pendingRequests map[string]string
+	pendingRecovery []*SwapStateMachine
+	BitcoinEnabled  bool
+	LiquidEnabled   bool
 	sync.RWMutex
 
 	lastMsgLog map[string]string
@@ -65,16 +68,24 @@ type SwapService struct {
 
 func NewSwapService(services *SwapServices) *SwapService {
 	return &SwapService{
-		swapServices:   services,
-		activeSwaps:    map[string]*SwapStateMachine{},
-		LiquidEnabled:  services.liquidEnabled,
-		BitcoinEnabled: services.bitcoinEnabled,
-		lastMsgLog:     map[string]string{},
+		swapServices:    services,
+		activeSwaps:     map[string]*SwapStateMachine{},
+		pendingRequests: make(map[string]string),
+		LiquidEnabled:   services.liquidEnabled,
+		BitcoinEnabled:  services.bitcoinEnabled,
+		lastMsgLog:      map[string]string{},
 	}
 }
 
 // Start adds callback to the messenger, txwatcher services and lightning client
 func (s *SwapService) Start() error {
+	// Account for saved swaps before any request handler can start a swap.
+	// Actions still wait for RecoverSwaps after the version check.
+	pending, err := s.ListActiveSwaps()
+	if err != nil {
+		return err
+	}
+	s.pendingRecovery = pending
 	s.swapServices.toService = newTimeOutService(s.createTimeoutCallback)
 	s.swapServices.messenger.AddMessageHandler(s.OnMessageReceived)
 
@@ -105,9 +116,50 @@ func (s *SwapService) HasActiveSwaps() (bool, error) {
 	return false, nil
 }
 
-// RecoverSwaps tries to recover swaps that are not yet finished
+// Register all saved IDs before resuming actions. Older databases may have
+// multiple unfinished swaps on a channel. Each needs its own watcher.
+func (s *SwapService) registerRecovery() ([]*SwapStateMachine, error) {
+	s.Lock()
+	defer s.Unlock()
+	swaps := s.pendingRecovery
+	if swaps == nil {
+		var err error
+		swaps, err = s.ListActiveSwaps()
+		if err != nil {
+			return nil, err
+		}
+	}
+	var resume []*SwapStateMachine
+	for _, swap := range swaps {
+		id := swap.SwapId.String()
+		if _, active := s.activeSwaps[id]; active {
+			continue
+		}
+		s.restoreStateMachine(swap)
+		s.activeSwaps[id] = swap
+		resume = append(resume, swap)
+	}
+	s.pendingRecovery = nil
+	return resume, nil
+}
+
+func (s *SwapService) restoreStateMachine(swap *SwapStateMachine) {
+	switch {
+	case swap.Type == SWAPTYPE_IN && swap.Role == SWAPROLE_SENDER:
+		swapInSenderFromStore(swap, s.swapServices)
+	case swap.Type == SWAPTYPE_IN && swap.Role == SWAPROLE_RECEIVER:
+		swapInReceiverFromStore(swap, s.swapServices)
+	case swap.Type == SWAPTYPE_OUT && swap.Role == SWAPROLE_SENDER:
+		swapOutSenderFromStore(swap, s.swapServices)
+	case swap.Type == SWAPTYPE_OUT && swap.Role == SWAPROLE_RECEIVER:
+		swapOutReceiverFromStore(swap, s.swapServices)
+	}
+	swap.stateChange = sync.NewCond(&swap.stateMutex)
+}
+
+// RecoverSwaps tries to recover swaps that are not yet finished.
 func (s *SwapService) RecoverSwaps() error {
-	swaps, err := s.swapServices.swapStore.ListAll()
+	swaps, err := s.registerRecovery()
 	if err != nil {
 		return err
 	}
@@ -117,28 +169,6 @@ func (s *SwapService) RecoverSwaps() error {
 		wg.Add(1)
 		go func(swap *SwapStateMachine) {
 			defer wg.Done()
-			if swap.IsFinished() {
-				return
-			}
-			if swap.Type == SWAPTYPE_IN && swap.Role == SWAPROLE_SENDER {
-				swap = swapInSenderFromStore(swap, s.swapServices)
-			} else if swap.Type == SWAPTYPE_IN && swap.Role == SWAPROLE_RECEIVER {
-				swap = swapInReceiverFromStore(swap, s.swapServices)
-
-			} else if swap.Type == SWAPTYPE_OUT && swap.Role == SWAPROLE_SENDER {
-				swap = swapOutSenderFromStore(swap, s.swapServices)
-
-			} else if swap.Type == SWAPTYPE_OUT && swap.Role == SWAPROLE_RECEIVER {
-				swap = swapOutReceiverFromStore(swap, s.swapServices)
-			}
-			swap.stateChange = sync.NewCond(&swap.stateMutex)
-
-			err := s.lockSwap(swap.SwapId.String(), swap.Data.GetScid(), swap)
-			if err != nil {
-				log.Infof("[%s]: error recovering swap: %v", swap.SwapId.String(), err)
-				return
-			}
-
 			done, err := swap.Recover()
 			if err != nil {
 				log.Infof("[%s]: error recovering swap: %v", swap.SwapId.String(), err)
@@ -416,10 +446,6 @@ func (s *SwapService) SwapOut(peer string, chain string, channelId string, initi
 	}
 
 	swap := newSwapOutSenderFSM(s.swapServices, initiator, peer)
-	err = s.lockSwap(swap.SwapId.String(), channelId, swap)
-	if err != nil {
-		return nil, err
-	}
 
 	var bitcoinNetwork string
 	var elementsAsset string
@@ -441,12 +467,8 @@ func (s *SwapService) SwapOut(peer string, chain string, channelId string, initi
 		PremiumLimit:    premium.NewPPM(premiumLimitRatePpm).Compute(amtSat),
 	}
 
-	done, err := swap.SendEvent(Event_OnSwapOutStarted, request)
-	if err != nil {
+	if err := s.startSwap(swap, Event_OnSwapOutStarted, request); err != nil {
 		return nil, err
-	}
-	if done {
-		s.RemoveActiveSwap(swap.SwapId.String())
 	}
 
 	return swap, nil
@@ -498,10 +520,6 @@ func (s *SwapService) SwapIn(peer string, chain string, channelId string, initia
 		return nil, errors.New("invalid chain")
 	}
 	swap := newSwapInSenderFSM(s.swapServices, initiator, peer)
-	err = s.lockSwap(swap.SwapId.String(), channelId, swap)
-	if err != nil {
-		return nil, err
-	}
 
 	request := &SwapInRequestMessage{
 		ProtocolVersion: PEERSWAP_PROTOCOL_VERSION,
@@ -514,12 +532,8 @@ func (s *SwapService) SwapIn(peer string, chain string, channelId string, initia
 		PremiumLimit:    premium.NewPPM(premiumLimitRatePPM).Compute(amtSat),
 	}
 
-	done, err := swap.SendEvent(Event_SwapInSender_OnSwapInRequested, request)
-	if err != nil {
+	if err := s.startSwap(swap, Event_SwapInSender_OnSwapInRequested, request); err != nil {
 		return nil, err
-	}
-	if done {
-		s.RemoveActiveSwap(swap.SwapId.String())
 	}
 	return swap, nil
 }
@@ -560,6 +574,10 @@ func (s *SwapService) estimateMaximumSwapAmountSat(chain string) (uint64, error)
 
 // OnSwapInRequestReceived creates a new swap-in process and sends the event to the swap statemachine
 func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, message *SwapInRequestMessage) error {
+	if err := s.reserveRequest(swapId, peerId); err != nil {
+		return err
+	}
+	defer s.releaseRequest(swapId.String())
 	if message.Network == "" || message.Asset != "" {
 		return s.rejectNewLiquidSwap(swapId, peerId)
 	}
@@ -652,28 +670,15 @@ func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, mes
 	}
 
 	swap := newSwapInReceiverFSM(swapId, s.swapServices, peerId)
-
-	err = s.lockSwap(swap.SwapId.String(), message.Scid, swap)
-	if err != nil {
-		// If we already have an active swap on the same channel or can not lock
-		// in a new swap we want to tell it our peer.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: err.Error(),
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
-	}
-
-	done, err := swap.SendEvent(Event_SwapInReceiver_OnRequestReceived, message)
-	if done {
-		s.RemoveActiveSwap(swap.SwapId.String())
-	}
-	return err
+	return s.startSwap(swap, Event_SwapInReceiver_OnRequestReceived, message)
 }
 
 // OnSwapOutRequestReceived creates a new swap-out process and sends the event to the swap statemachine
 func (s *SwapService) OnSwapOutRequestReceived(swapId *SwapId, peerId string, message *SwapOutRequestMessage) error {
+	if err := s.reserveRequest(swapId, peerId); err != nil {
+		return err
+	}
+	defer s.releaseRequest(swapId.String())
 	if message.Network == "" || message.Asset != "" {
 		return s.rejectNewLiquidSwap(swapId, peerId)
 	}
@@ -731,26 +736,7 @@ func (s *SwapService) OnSwapOutRequestReceived(swapId *SwapId, peerId string, me
 	}
 
 	swap := newSwapOutReceiverFSM(swapId, s.swapServices, peerId)
-	err = s.lockSwap(swap.SwapId.String(), message.Scid, swap)
-	if err != nil {
-		// If we already have an active swap on the same channel or can not lock
-		// in a new swap we want to tell it our peer.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: err.Error(),
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
-	}
-
-	done, err := swap.SendEvent(Event_OnSwapOutRequestReceived, message)
-	if err != nil {
-		return err
-	}
-	if done {
-		s.RemoveActiveSwap(swap.SwapId.String())
-	}
-	return nil
+	return s.startSwap(swap, Event_OnSwapOutRequestReceived, message)
 }
 
 // OnSwapInAgreementReceived sends the agreementreceived event to the corresponding swap state machine
@@ -978,22 +964,108 @@ func (s *SwapService) RemoveActiveSwap(swapId string) {
 	delete(s.activeSwaps, swapId)
 }
 
-// lockSwap locks in a swap. This function ensures that we only have one active
-// swap on a channel as required by the protocol.
-// Returns an error if the swap is already locked.
-func (s *SwapService) lockSwap(swapId, channelId string, fsm *SwapStateMachine) error {
+// Suppress retransmissions before the request can trigger a probe, generate
+// a key or send a cancellation. A saved swap may still be awaiting recovery.
+func (s *SwapService) reserveRequest(id *SwapId, peer string) error {
+	if id == nil {
+		return errors.New("missing swap id")
+	}
+	key := id.String()
+	duplicate := func(owner string) error {
+		if owner != peer {
+			return ErrReceivedMessageFromUnexpectedPeer(peer, id)
+		}
+		return AlreadyExistsError
+	}
 	s.Lock()
 	defer s.Unlock()
+	if active, ok := s.activeSwaps[key]; ok {
+		return duplicate(active.Data.PeerNodeId)
+	}
+	if owner, ok := s.pendingRequests[key]; ok {
+		return duplicate(owner)
+	}
+	saved, err := s.swapServices.swapStore.GetData(key)
+	if err == nil {
+		if saved.Data == nil {
+			return ErrAlreadyExists
+		}
+		return duplicate(saved.Data.PeerNodeId)
+	}
+	if !errors.Is(err, ErrDataNotAvailable) {
+		return err
+	}
+	s.pendingRequests[key] = peer
+	return nil
+}
 
-	// Check if we already have an active swap on the same channel
-	for id, swap := range s.activeSwaps {
-		if swap.Data.GetScid() == channelId {
-			return ActiveSwapError{channelId: channelId, swapId: id}
+func (s *SwapService) releaseRequest(id string) {
+	s.Lock()
+	defer s.Unlock()
+	delete(s.pendingRequests, id)
+}
+
+func (s *SwapService) startSwap(swap *SwapStateMachine, event EventType, request EventContext) error {
+	swap.mutex.Lock()
+	defer swap.mutex.Unlock()
+	done, err := swap.sendEventLocked(event, request, s.createSwap)
+	if err != nil {
+		// A different swap occupying the channel is a normal rejection.
+		// A duplicate ID must never cancel the original swap.
+		var busy ActiveSwapError
+		if swap.Role == SWAPROLE_RECEIVER && errors.As(err, &busy) {
+			payload, kind, encodeErr := MarshalPeerswapMessage(&CancelMessage{
+				SwapId: swap.SwapId, Message: busy.Error(),
+			})
+			if encodeErr != nil {
+				return encodeErr
+			}
+			if sendErr := s.swapServices.messenger.SendMessage(swap.Data.PeerNodeId, payload, kind); sendErr != nil {
+				return errors.Join(err, sendErr)
+			}
+		}
+		return err
+	}
+	if done {
+		s.RemoveActiveSwap(swap.SwapId.String())
+	}
+	return nil
+}
+
+// Publish the fully initialized swap to callbacks only after the first
+// write succeeds. Recovery attaches an existing record through registerRecovery.
+func (s *SwapService) createSwap(swap *SwapStateMachine) error {
+	s.Lock()
+	defer s.Unlock()
+	id := swap.SwapId.String()
+	if err := s.checkSwapLocked(id, swap.Data.GetScid()); err != nil {
+		return err
+	}
+	if err := s.swapServices.swapStore.Create(swap); err != nil {
+		return err
+	}
+	s.activeSwaps[id] = swap
+	return nil
+}
+
+func (s *SwapService) checkSwapLocked(swapID, channelID string) error {
+	if _, ok := s.activeSwaps[swapID]; ok {
+		return AlreadyExistsError
+	}
+	scid := strings.ReplaceAll(channelID, ":", "x")
+	for _, swap := range s.pendingRecovery {
+		if swap.SwapId.String() == swapID {
+			return AlreadyExistsError
+		}
+		if swap.Data.GetScidInBoltFormat() == scid {
+			return ActiveSwapError{channelId: channelID, swapId: swap.SwapId.String()}
 		}
 	}
-
-	// Add active swap
-	s.activeSwaps[swapId] = fsm
+	for id, swap := range s.activeSwaps {
+		if swap.Data.GetScidInBoltFormat() == scid {
+			return ActiveSwapError{channelId: channelID, swapId: id}
+		}
+	}
 	return nil
 }
 
