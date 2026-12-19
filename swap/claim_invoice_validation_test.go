@@ -86,7 +86,7 @@ func testRejectedClaimInvoiceReleasesChannel(t *testing.T, direction SwapType, i
 		message := data.OpeningTxBroadcasted
 		message.SwapId, message.TxId = data.GetId(), strings.Repeat("01", 32)
 		data.OpeningTxBroadcasted = nil
-		assertNoError(t, service.lockSwap(data.GetId().String(), data.GetScid(), fsm))
+		assertNoError(t, service.createSwap(fsm))
 		assertNoError(t, service.OnTxOpenedMessage(message))
 	} else {
 		// Exercise the service's restart and active-channel cleanup path.
@@ -110,7 +110,9 @@ func testRejectedClaimInvoiceReleasesChannel(t *testing.T, direction SwapType, i
 	if !errors.Is(err, ErrSwapDoesNotExist) {
 		t.Fatalf("rejected invoice still occupies channel: %v", err)
 	}
-	assertNoError(t, service.lockSwap(NewSwapId().String(), data.GetScid(), fsm))
+	next := newSwapInReceiverFSM(NewSwapId(), services, "peer")
+	next.Data.SwapInRequest = &SwapInRequestMessage{SwapId: next.SwapId, Scid: data.GetScid()}
+	assertNoError(t, service.createSwap(next))
 }
 
 func TestClaimPaymentRequiresValidatedHash(t *testing.T) {

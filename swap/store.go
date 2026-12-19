@@ -1,8 +1,10 @@
 package swap
 
 import (
+	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 
 	"go.etcd.io/bbolt"
@@ -38,16 +40,7 @@ func NewBboltStore(db *bbolt.DB) (*bboltStore, error) {
 }
 
 func (p *bboltStore) UpdateData(swap *SwapStateMachine) error {
-	err := p.Update(swap)
-	if err == ErrDoesNotExist {
-		err = nil
-		err = p.Create(swap)
-	}
-	if err != nil {
-		return err
-	}
-	return nil
-
+	return p.Update(swap)
 }
 
 func (p *bboltStore) GetData(id string) (*SwapStateMachine, error) {
@@ -62,64 +55,57 @@ func (p *bboltStore) GetData(id string) (*SwapStateMachine, error) {
 }
 
 func (p *bboltStore) Create(swap *SwapStateMachine) error {
-	exists, err := p.idExists(swap.SwapId.String())
-	if err != nil {
-		return err
-	}
-	if exists {
-		return ErrAlreadyExists
-	}
-
-	tx, err := p.db.Begin(true)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
-
-	b := tx.Bucket(swapBuckets)
-	if b == nil {
-		return fmt.Errorf("bucket nil")
-	}
-
-	jData, err := json.Marshal(swap)
-	if err != nil {
-		return err
-	}
-
-	if err := b.Put(h2b(swap.SwapId.String()), jData); err != nil {
-		return err
-	}
-
-	return tx.Commit()
+	return p.writeSwap(swap, true)
 }
 
 func (p *bboltStore) Update(swap *SwapStateMachine) error {
-	exists, err := p.idExists(swap.SwapId.String())
-	if err != nil {
-		return err
-	}
-	if !exists {
-		return ErrDoesNotExist
-	}
-	tx, err := p.db.Begin(true)
-	if err != nil {
-		return err
-	}
-	defer tx.Rollback()
+	return p.writeSwap(swap, false)
+}
 
-	b := tx.Bucket(swapBuckets)
-	if b == nil {
-		return fmt.Errorf("bucket nil")
+// Check ownership of the ID in the same transaction as the write. Even a
+// completed swap must never be replaced by a new swap with the same ID.
+func (p *bboltStore) writeSwap(swap *SwapStateMachine, create bool) error {
+	if swap.SwapId == nil || swap.Data == nil {
+		return errors.New("missing swap identity")
 	}
 	jData, err := json.Marshal(swap)
 	if err != nil {
 		return err
 	}
+	return p.db.Update(func(tx *bbolt.Tx) error {
+		b := tx.Bucket(swapBuckets)
+		if b == nil {
+			return errors.New("bucket nil")
+		}
+		key := swap.SwapId[:]
+		saved := b.Get(key)
+		if create && saved != nil {
+			return ErrAlreadyExists
+		}
+		if !create {
+			if err := checkSwapOwner(saved, swap); err != nil {
+				return err
+			}
+		}
+		return b.Put(key, jData)
+	})
+}
 
-	if err := b.Put(h2b(swap.SwapId.String()), jData); err != nil {
+// A swap keeps its local key throughout its lifetime, including recovery.
+// Refuse a write from a different instance even if it reaches UpdateData.
+func checkSwapOwner(saved []byte, swap *SwapStateMachine) error {
+	if saved == nil {
+		return ErrDoesNotExist
+	}
+	var previous SwapStateMachine
+	if err := json.Unmarshal(saved, &previous); err != nil {
 		return err
 	}
-	return tx.Commit()
+	if previous.Data == nil || previous.Data.PeerNodeId != swap.Data.PeerNodeId ||
+		subtle.ConstantTimeCompare(previous.Data.PrivkeyBytes, swap.Data.PrivkeyBytes) != 1 {
+		return ErrAlreadyExists
+	}
+	return nil
 }
 
 func (p *bboltStore) DeleteById(s string) error {
@@ -221,17 +207,6 @@ func (p *bboltStore) ListAllByPeer(peer string) ([]*SwapStateMachine, error) {
 	}
 
 	return swaps, nil
-}
-
-func (p *bboltStore) idExists(id string) (bool, error) {
-	_, err := p.GetById(id)
-	if err != nil {
-		if err == ErrDoesNotExist {
-			return false, nil
-		}
-		return false, err
-	}
-	return true, nil
 }
 
 func h2b(str string) []byte {

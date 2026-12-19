@@ -1,13 +1,13 @@
 package swap
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"path/filepath"
 	"testing"
 
 	"github.com/elementsproject/peerswap/messages"
-	"go.etcd.io/bbolt"
 )
 
 const suspensionBitcoinNetwork = "mainnet"
@@ -43,11 +43,7 @@ func TestRemoteLiquidRequestsRejected(t *testing.T) {
 			t.Run(network+"/"+direction, func(t *testing.T) {
 				id := NewSwapId()
 				m := &suspensionMessenger{}
-				s := &SwapService{
-					swapServices: &SwapServices{messenger: m},
-					activeSwaps:  map[string]*SwapStateMachine{},
-					lastMsgLog:   map[string]string{},
-				}
+				s := NewSwapService(&SwapServices{messenger: m, swapStore: &dummyStore{}})
 				var msg PeerMessage = &SwapInRequestMessage{SwapId: id, Asset: "liquid-asset", Network: network}
 				if direction == "out" {
 					msg = &SwapOutRequestMessage{SwapId: id, Asset: "liquid-asset", Network: network}
@@ -108,12 +104,8 @@ func TestSuspensionPreservesPersistedLiquidRecovery(t *testing.T) {
 			t.Run(direction.String()+"/"+claim, func(t *testing.T) {
 				services := getSwapServices(t, nil)
 				services.bitcoinEnabled = false
-				db, err := bbolt.Open(filepath.Join(t.TempDir(), "swaps.db"), 0o600, nil)
-				assertNoError(t, err)
-				t.Cleanup(func() { assertNoError(t, db.Close()) })
-				store, err := NewBboltStore(db)
-				assertNoError(t, err)
-				services.swapStore = store
+				path := filepath.Join(t.TempDir(), "swaps.db")
+				store := openSwapStore(t, path)
 				chain := &recoveryChain{}
 				services.liquidTxWatcher = chain
 				services.liquidWallet = chain
@@ -146,7 +138,9 @@ func TestSuspensionPreservesPersistedLiquidRecovery(t *testing.T) {
 
 				data.Role = role
 				saved := &SwapStateMachine{SwapId: id, Data: data, Type: direction, Role: role, Current: State_WaitCsv}
-				assertNoError(t, store.UpdateData(saved))
+				assertNoError(t, store.Create(saved))
+				assertNoError(t, store.db.Close())
+				services.swapStore = openSwapStore(t, path)
 				service := NewSwapService(services)
 				assertNoError(t, service.Start())
 				assertEqual(t, true, service.LiquidEnabled)
@@ -155,6 +149,8 @@ func TestSuspensionPreservesPersistedLiquidRecovery(t *testing.T) {
 				restored, err := service.GetActiveSwap(id.String())
 				assertNoError(t, err)
 				assertEqual(t, State_WaitCsv, restored.Current)
+				assertEqual(t, true, bytes.Equal(data.PrivkeyBytes, restored.Data.PrivkeyBytes))
+				assertEqual(t, data.OpeningTxBroadcasted.TxId, restored.Data.OpeningTxBroadcasted.TxId)
 				assertEqual(t, id.String(), chain.watchedID)
 				assertEqual(t, uint32(10080), chain.watchedCSV)
 				assertEqual(t, 0, len(restored.Data.ClaimTxId))
