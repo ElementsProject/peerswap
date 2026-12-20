@@ -5,11 +5,14 @@ import (
 	"fmt"
 	log2 "log"
 	"os"
+	"path/filepath"
 	"strings"
 
+	"github.com/elementsproject/peerswap/cmd/peerswaplnd"
 	"github.com/elementsproject/peerswap/peerswaprpc"
 	"github.com/urfave/cli"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/proto"
 )
@@ -17,14 +20,26 @@ import (
 var GitCommit string
 
 func main() {
+	if err := newApp(peerswaplnd.DefaultDatadir).Run(os.Args); err != nil {
+		log2.Fatal(err)
+	}
+}
+
+func newApp(defaultDataDir string) *cli.App {
 	app := cli.NewApp()
 	app.Name = "pscli"
 	app.Usage = "PeerSwap Cli"
 	app.Flags = []cli.Flag{
 		cli.StringFlag{
 			Name:  "rpchost",
-			Value: "localhost:42069",
+			Value: peerswaplnd.DefaultPeerswapHost,
 			Usage: "peerswapd grpc address host:port",
+		},
+		cli.StringFlag{
+			Name:   "tokenfile",
+			Value:  filepath.Join(defaultDataDir, peerswaprpc.AuthTokenFileName),
+			Usage:  "path to the token file in the datadir of peerswapd",
+			EnvVar: "PEERSWAP_TOKENFILE",
 		},
 	}
 	app.Commands = []cli.Command{
@@ -36,11 +51,7 @@ func main() {
 		getPeerPremiumRateCommand, updatePremiumRateCommand, deletePeerPremiumRateCommand,
 	}
 	app.Version = fmt.Sprintf("commit: %s", GitCommit)
-	err := app.Run(os.Args)
-	if err != nil {
-		log2.Fatal(err)
-	}
-
+	return app
 }
 
 var (
@@ -684,23 +695,29 @@ func deletePeerPremiumRate(ctx *cli.Context) error {
 func getClient(ctx *cli.Context) (peerswaprpc.PeerSwapClient, func(), error) {
 	rpcServer := ctx.GlobalString("rpchost")
 
-	conn, err := getClientConn(rpcServer)
+	tokenFile := ctx.GlobalString("tokenfile")
+	token, err := peerswaprpc.ReadAuthToken(tokenFile)
+	if err != nil {
+		return nil, nil, fmt.Errorf("could not read peerswapd RPC token: %w. "+
+			"Use --tokenfile to specify a different file", err)
+	}
+
+	conn, err := getClientConn(rpcServer, token)
 	if err != nil {
 		return nil, nil, err
 	}
-	cleanup := func() { conn.Close() }
+	cleanup := func() { _ = conn.Close() }
 
 	psClient := peerswaprpc.NewPeerSwapClient(conn)
 	return psClient, cleanup, nil
 }
 
-func getClientConn(address string) (*grpc.ClientConn,
-	error) {
-
+func getClientConn(address, token string) (*grpc.ClientConn, error) {
 	maxMsgRecvSize := grpc.MaxCallRecvMsgSize(1 * 1024 * 1024 * 200)
 	opts := []grpc.DialOption{
 		grpc.WithDefaultCallOptions(maxMsgRecvSize),
-		grpc.WithInsecure(),
+		grpc.WithTransportCredentials(insecure.NewCredentials()),
+		grpc.WithPerRPCCredentials(peerswaprpc.NewAuthCredentials(token)),
 	}
 
 	conn, err := grpc.Dial(address, opts...)

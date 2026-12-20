@@ -104,6 +104,13 @@ func run() error {
 	if err != nil {
 		return err
 	}
+	// Fail before starting swap recovery if clients would be unable to
+	// authenticate to the management API.
+	tokenPath := filepath.Join(cfg.DataDir, peerswaprpc.AuthTokenFileName)
+	token, err := peerswaprpc.LoadOrCreateAuthToken(tokenPath)
+	if err != nil {
+		return fmt.Errorf("could not initialize RPC token: %w", err)
+	}
 	log.Infof("PeerSwap LND starting up with commit %s and cfg: %s", GitCommit, cfg)
 	log.Infof("DB version: %s, Protocol version: %d", version.GetCurrentVersion(), swap.PEERSWAP_PROTOCOL_VERSION)
 	if isdev.IsDev() {
@@ -440,13 +447,21 @@ func run() error {
 		sigChan,
 	)
 
+	log.Infof("RPC authentication enabled. Token file: %s", tokenPath)
+	for _, host := range []string{cfg.Host, cfg.RestHost} {
+		if host != "" && !isLoopback(host) {
+			log.Infof("WARNING: RPC address %s may be reachable from other machines. "+
+				"Use a secure tunnel or TLS proxy to protect the bearer token in transit.", host)
+		}
+	}
+
 	lis, err := net.Listen("tcp", cfg.Host)
 	if err != nil {
 		return err
 	}
 	defer lis.Close()
 
-	grpcSrv := grpc.NewServer()
+	grpcSrv := grpc.NewServer(peerswaprpc.AuthServerOptions(token)...)
 
 	peerswaprpc.RegisterPeerSwapServer(grpcSrv, peerswaprpcServer)
 
@@ -470,6 +485,8 @@ func run() error {
 				},
 			}),
 		)
+		// The gateway forwards the Authorization header of the request. It must
+		// not have credentials of its own.
 		opts := []grpc.DialOption{grpc.WithTransportCredentials(insecure.NewCredentials())}
 		err := peerswaprpc.RegisterPeerSwapHandlerFromEndpoint(ctx, mux, cfg.Host, opts)
 		if err != nil {
@@ -486,6 +503,16 @@ func run() error {
 	}
 	<-shutdown
 	return nil
+}
+
+// isLoopback recognizes localhost and literal loopback addresses.
+func isLoopback(address string) bool {
+	host, _, err := net.SplitHostPort(address)
+	if err != nil {
+		return false
+	}
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
 }
 
 func getBitcoinChain(ctx context.Context, li lnrpc.LightningClient) (*chaincfg.Params, error) {

@@ -11,6 +11,14 @@ To check for active swaps run:
 
 If no swaps are returned you can safely upgrade peerswap.
 
+### RPC token (LND only)
+
+Upgrade `peerswapd` and `pscli` together. Use the old `pscli` to stop the
+old daemon before replacing either binary. The new daemon requires a token
+for all gRPC and REST calls, including local requests. The new `pscli` reads
+the token file automatically. Configure third-party clients and custom data
+directories as described in [RPC access](usage.md#rpc-access-lnd).
+
 ### Restarting LND peerswapd
  - lnd: `pscli stop; /PATH/TO/peerswapd`
 

@@ -101,7 +101,7 @@ func (p *PeerSwapd) Run(waitForReady bool) error {
 		}
 	}
 
-	psClient, clientConn, err := getPeerswapClient(p.RPCPort)
+	psClient, clientConn, err := getPeerswapClient(p.RPCPort, filepath.Join(p.DataDir, peerswaprpc.AuthTokenFileName))
 	if err != nil {
 		return err
 	}
@@ -129,8 +129,12 @@ func (p *PeerSwapd) Kill() {
 	p.DaemonProcess.Kill()
 }
 
-func getPeerswapClient(rpcPort int) (peerswaprpc.PeerSwapClient, *grpc.ClientConn, error) {
-	conn, err := getClientConn(fmt.Sprintf("localhost:%v", rpcPort))
+func getPeerswapClient(rpcPort int, tokenFile string) (peerswaprpc.PeerSwapClient, *grpc.ClientConn, error) {
+	token, err := peerswaprpc.ReadAuthToken(tokenFile)
+	if err != nil {
+		return nil, nil, err
+	}
+	conn, err := getClientConn(fmt.Sprintf("localhost:%v", rpcPort), token)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -140,12 +144,13 @@ func getPeerswapClient(rpcPort int) (peerswaprpc.PeerSwapClient, *grpc.ClientCon
 	return psClient, conn, nil
 }
 
-func getClientConn(address string) (*grpc.ClientConn, error) {
+func getClientConn(address, token string) (*grpc.ClientConn, error) {
 	maxMsgRecvSize := grpc.MaxCallRecvMsgSize(1 * 1024 * 1024 * 200)
 	opts := []grpc.DialOption{
 		grpc.WithDefaultCallOptions(maxMsgRecvSize),
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithBlock(),
+		grpc.WithPerRPCCredentials(peerswaprpc.NewAuthCredentials(token)),
 	}
 
 	conn, err := grpc.Dial(address, opts...)

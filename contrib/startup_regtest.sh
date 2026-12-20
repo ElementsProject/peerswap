@@ -757,8 +757,8 @@ start_dev_env() {
 }
 
 stop_peerswap_lnd() {
-  ./out/pscli "--rpcserver=localhost:42169" stop
-  ./out/pscli "--rpcserver=localhost:42269" stop
+  ./out/pscli --rpchost=localhost:42170 --tokenfile=/tmp/test-peerswap/peerswap-1-regtest/auth.token stop
+  ./out/pscli --rpchost=localhost:42271 --tokenfile=/tmp/test-peerswap/peerswap-2-regtest/auth.token stop
 }
 
 rebuild_peerswap_lnd() {
