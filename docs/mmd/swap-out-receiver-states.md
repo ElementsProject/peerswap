@@ -4,6 +4,7 @@ State_ClaimedCoop
 State_SwapOutReceiver_AwaitFeeInvoicePayment
 State_SwapOutReceiver_AwaitFeeInvoicePayment --> State_SwapOutReceiver_BroadcastOpeningTx: Event_OnFeeInvoicePaid
 State_SwapOutReceiver_AwaitFeeInvoicePayment --> State_SwapCanceled: Event_OnCancelReceived
+State_SwapOutReceiver_AwaitFeeInvoicePayment --> State_SendCancel: Event_ActionFailed
 State_WaitCsv
 State_WaitCsv --> State_SwapOutReceiver_ClaimSwapCsv: Event_OnCsvPassed
 State_WaitCsv --> State_SwapOutReceiver_ClaimSwapCoop: Event_OnCoopCloseReceived
@@ -13,11 +14,15 @@ State_SwapOutReceiver_CreateSwap
 State_SwapOutReceiver_CreateSwap --> State_SwapOutReceiver_SendFeeInvoice: Event_ActionSucceeded
 State_SwapOutReceiver_CreateSwap --> State_SendCancel: Event_ActionFailed
 State_SwapOutReceiver_BroadcastOpeningTx
-State_SwapOutReceiver_BroadcastOpeningTx --> State_SwapOutReceiver_SendTxBroadcastedMessage: Event_ActionSucceeded
+State_SwapOutReceiver_BroadcastOpeningTx --> State_SwapOutReceiver_PublishOpeningTx: Event_ActionSucceeded
 State_SwapOutReceiver_BroadcastOpeningTx --> State_SendCancel: Event_ActionFailed
+State_SwapOutReceiver_PublishOpeningTx
+State_SwapOutReceiver_PublishOpeningTx --> State_SwapOutReceiver_SendTxBroadcastedMessage: Event_ActionSucceeded
+State_SwapOutReceiver_PublishOpeningTx --> State_SendCancel: Event_ActionFailed
+State_SwapOutReceiver_PublishOpeningTx --> State_SwapOutReceiver_PublishOpeningTx: Event_OnTimeout
 State_SwapOutReceiver_ClaimSwapCoop
 State_SwapOutReceiver_ClaimSwapCoop --> State_WaitCsv: Event_ActionFailed
-State_SwapOutReceiver_ClaimSwapCoop --> State_ClaimedCoop: Event_ActionSucceeded
+State_SwapOutReceiver_ClaimSwapCoop --> State_AwaitCoopConfirmation: Event_ActionSucceeded
 State_SendCancel
 State_SendCancel --> State_SwapCanceled: Event_ActionSucceeded
 State_SendCancel --> State_SwapCanceled: Event_ActionFailed
@@ -25,7 +30,7 @@ State_SendCancel --> State_SwapCanceled: Event_ActionFailed
 [*] --> State_SendCancel: Event_Invalid_Message
 State_SwapOutReceiver_SendTxBroadcastedMessage
 State_SwapOutReceiver_SendTxBroadcastedMessage --> State_SwapOutReceiver_AwaitClaimInvoicePayment: Event_ActionSucceeded
-State_SwapOutReceiver_SendTxBroadcastedMessage --> State_SwapOutReceiver_Aborted: Event_ActionFailed
+State_SwapOutReceiver_SendTxBroadcastedMessage --> State_WaitCsv: Event_ActionFailed
 State_SwapOutReceiver_AwaitClaimInvoicePayment
 State_SwapOutReceiver_AwaitClaimInvoicePayment --> State_ClaimedPreimage: Event_OnClaimInvoicePaid
 State_SwapOutReceiver_AwaitClaimInvoicePayment --> State_WaitCsv: Event_OnCancelReceived
@@ -36,7 +41,13 @@ State_SwapOutReceiver_SendFeeInvoice
 State_SwapOutReceiver_SendFeeInvoice --> State_SendCancel: Event_ActionFailed
 State_SwapOutReceiver_SendFeeInvoice --> State_SwapOutReceiver_AwaitFeeInvoicePayment: Event_ActionSucceeded
 State_SwapOutReceiver_ClaimSwapCsv
-State_SwapOutReceiver_ClaimSwapCsv --> State_ClaimedCsv: Event_ActionSucceeded
-State_SwapOutReceiver_ClaimSwapCsv --> State_SwapOutReceiver_ClaimSwapCsv: Event_OnRetry
+State_SwapOutReceiver_ClaimSwapCsv --> State_SwapOutReceiver_ClaimSwapCsv: Event_OnTimeout
+State_SwapOutReceiver_ClaimSwapCsv --> State_AwaitCsvConfirmation: Event_ActionSucceeded
 State_ClaimedCsv
+State_AwaitCsvConfirmation
+State_AwaitCsvConfirmation --> State_AwaitCsvConfirmation: Event_OnTimeout
+State_AwaitCsvConfirmation --> State_ClaimedCsv: Event_ActionSucceeded
+State_AwaitCoopConfirmation
+State_AwaitCoopConfirmation --> State_ClaimedCoop: Event_ActionSucceeded
+State_AwaitCoopConfirmation --> State_AwaitCoopConfirmation: Event_OnTimeout
 ```

@@ -10,6 +10,15 @@ const (
 	State_ClaimedCoop     StateType = "State_ClaimedCoop"
 )
 
+// Keep the serialized names consistent with earlier database states.
+const (
+	StateSwapInSenderPublishOpeningTx    StateType = "State_SwapInSender_PublishOpeningTx"
+	StateSwapOutReceiverPublishOpeningTx StateType = "State_SwapOutReceiver_PublishOpeningTx"
+	StateAwaitCsvConfirmation            StateType = "State_AwaitCsvConfirmation"
+	StateAwaitCoopConfirmation           StateType = "State_AwaitCoopConfirmation"
+	StateAwaitPreimageConfirmation       StateType = "State_AwaitPreimageConfirmation"
+)
+
 // Swap Out Sender States
 const (
 	State_SwapOutSender_CreateSwap                   StateType = "State_SwapOutSender_CreateSwap"

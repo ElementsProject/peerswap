@@ -1,0 +1,100 @@
+package clightning
+
+import (
+	"bytes"
+	"encoding/hex"
+	"errors"
+	"testing"
+
+	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/wire"
+	"github.com/elementsproject/glightning/glightning"
+	"github.com/elementsproject/glightning/jrpc2"
+	"github.com/elementsproject/peerswap/onchain"
+	"github.com/elementsproject/peerswap/swap"
+)
+
+const knownOpeningID = "known"
+
+type openingBackend struct {
+	before, after []glightning.Transaction
+	listErr       error
+	sendErr       error
+	result        glightning.TxResult
+	sent          int
+}
+
+func (b *openingBackend) ListTransactions() ([]glightning.Transaction, error) {
+	if b.sent > 0 {
+		return b.after, b.listErr
+	}
+	return b.before, b.listErr
+}
+
+func (b *openingBackend) SendTx(string) (*glightning.TxResult, error) {
+	b.sent++
+	return &b.result, b.sendErr
+}
+
+func TestBroadcastOpeningTransaction(t *testing.T) {
+	key, err := btcec.NewPrivateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pubkey := hex.EncodeToString(key.PubKey().SerializeCompressed())
+	params := &swap.OpeningParams{
+		TakerPubkey: pubkey, MakerPubkey: pubkey, Amount: 100_000,
+		ClaimPaymentHash: hex.EncodeToString(make([]byte, 32)),
+	}
+	chain := onchain.NewBitcoinOnChain(nil, 0, 0, &chaincfg.RegressionNetParams)
+	script, err := chain.GetOutputScript(params)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tx := wire.NewMsgTx(2)
+	tx.AddTxIn(wire.NewTxIn(&wire.OutPoint{}, nil, nil))
+	tx.AddTxOut(wire.NewTxOut(100_000, script))
+	var raw bytes.Buffer
+	if err := tx.Serialize(&raw); err != nil {
+		t.Fatal(err)
+	}
+
+	txHex := hex.EncodeToString(raw.Bytes())
+	sent := glightning.TxResult{TxId: tx.TxHash().String(), SignedTx: txHex}
+	changedID := glightning.TxResult{TxId: knownOpeningID, SignedTx: txHex}
+	known := []glightning.Transaction{{Hash: "bad", RawTx: "zz"}, {Hash: knownOpeningID, RawTx: txHex}}
+	rpcErr := &jrpc2.RpcError{Code: -1, Message: "not an unreleased txid"}
+	for _, test := range []struct {
+		name         string
+		backend      openingBackend
+		wantID       string
+		wantSent     int
+		wantRejected bool
+	}{
+		{name: "accepted", backend: openingBackend{result: sent}, wantID: sent.TxId, wantSent: 1},
+		{name: "id changed by signing", backend: openingBackend{result: changedID, after: known}, wantID: knownOpeningID, wantSent: 1},
+		{name: "id changed and not listed yet", backend: openingBackend{result: changedID}, wantSent: 1},
+		{name: "sent earlier", backend: openingBackend{before: known}, wantID: knownOpeningID},
+		{name: "rejected", backend: openingBackend{sendErr: rpcErr}, wantSent: 1, wantRejected: true},
+		{name: "sent despite error", backend: openingBackend{sendErr: rpcErr, after: known}, wantID: knownOpeningID, wantSent: 1},
+		{name: "timeout", backend: openingBackend{sendErr: errors.New("Request timed out")}, wantSent: 1},
+		{name: "lookup failed", backend: openingBackend{listErr: rpcErr}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			txID, _, err := broadcastOpeningTransaction(&test.backend, chain, params, "txid")
+			if got, want := txID, test.wantID; got != want {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+			if (test.wantID == "") != (err != nil) {
+				t.Fatalf("unexpected publication result: %v", err)
+			}
+			if got, want := test.backend.sent, test.wantSent; got != want {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+			if got, want := errors.Is(err, swap.ErrOpeningTxRejected), test.wantRejected; got != want {
+				t.Fatalf("got %v, want %v", got, want)
+			}
+		})
+	}
+}

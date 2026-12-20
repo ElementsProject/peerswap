@@ -3,9 +3,11 @@ stateDiagram-v2
 State_SwapInReceiver_SendCoopClose
 State_SwapInReceiver_SendCoopClose --> State_ClaimedCoop: Event_ActionSucceeded
 State_SwapInReceiver_SendCoopClose --> State_SendCancel: Event_ActionFailed
+State_SwapInReceiver_SendCoopClose --> State_SwapInReceiver_ClaimSwap: Event_OnClaimInvoicePaid
+State_SwapInReceiver_SendCoopClose --> State_SwapInReceiver_SendCoopClose: Event_OnTimeout
 State_SwapInReceiver_ClaimSwap
-State_SwapInReceiver_ClaimSwap --> State_SwapInReceiver_ClaimSwap: Event_OnRetry
-State_SwapInReceiver_ClaimSwap --> State_ClaimedPreimage: Event_ActionSucceeded
+State_SwapInReceiver_ClaimSwap --> State_SwapInReceiver_ClaimSwap: Event_OnTimeout
+State_SwapInReceiver_ClaimSwap --> State_AwaitPreimageConfirmation: Event_ActionSucceeded
 State_SendCancel
 State_SendCancel --> State_SwapCanceled: Event_ActionSucceeded
 State_SendCancel --> State_SwapCanceled: Event_ActionFailed
@@ -24,6 +26,7 @@ State_SwapInReceiver_AwaitTxConfirmation --> State_SwapInReceiver_SendPrivkey: E
 State_SwapInReceiver_ValidateTxAndPayClaimInvoice
 State_SwapInReceiver_ValidateTxAndPayClaimInvoice --> State_SwapInReceiver_ClaimSwap: Event_ActionSucceeded
 State_SwapInReceiver_ValidateTxAndPayClaimInvoice --> State_SwapInReceiver_SendPrivkey: Event_ActionFailed
+State_SwapInReceiver_ValidateTxAndPayClaimInvoice --> State_SwapInReceiver_ValidateTxAndPayClaimInvoice: Event_OnTimeout
 State_ClaimedCoop
 State_SwapInReceiver_AwaitTxBroadcastedMessage
 State_SwapInReceiver_AwaitTxBroadcastedMessage --> State_SwapCanceled: Event_OnCancelReceived
@@ -34,6 +37,11 @@ State_SwapInReceiver_AwaitTxBroadcastedMessage --> State_SwapInReceiver_AwaitTxC
 State_SwapInReceiver_SendPrivkey
 State_SwapInReceiver_SendPrivkey --> State_SendCancel: Event_ActionFailed
 State_SwapInReceiver_SendPrivkey --> State_SwapInReceiver_SendCoopClose: Event_ActionSucceeded
+State_SwapInReceiver_SendPrivkey --> State_SwapInReceiver_ClaimSwap: Event_OnClaimInvoicePaid
+State_SwapInReceiver_SendPrivkey --> State_SwapInReceiver_SendPrivkey: Event_OnTimeout
 State_ClaimedPreimage
 State_SwapCanceled
+State_AwaitPreimageConfirmation
+State_AwaitPreimageConfirmation --> State_AwaitPreimageConfirmation: Event_OnTimeout
+State_AwaitPreimageConfirmation --> State_ClaimedPreimage: Event_ActionSucceeded
 ```

@@ -1,11 +1,15 @@
 ```mermaid
 stateDiagram-v2
 State_SwapInSender_BroadcastOpeningTx
-State_SwapInSender_BroadcastOpeningTx --> State_SwapInSender_SendTxBroadcastedMessage: Event_ActionSucceeded
+State_SwapInSender_BroadcastOpeningTx --> State_SwapInSender_PublishOpeningTx: Event_ActionSucceeded
 State_SwapInSender_BroadcastOpeningTx --> State_SendCancel: Event_ActionFailed
+State_SwapInSender_PublishOpeningTx
+State_SwapInSender_PublishOpeningTx --> State_SwapInSender_SendTxBroadcastedMessage: Event_ActionSucceeded
+State_SwapInSender_PublishOpeningTx --> State_SendCancel: Event_ActionFailed
+State_SwapInSender_PublishOpeningTx --> State_SwapInSender_PublishOpeningTx: Event_OnTimeout
 State_SwapInSender_ClaimSwapCoop
-State_SwapInSender_ClaimSwapCoop --> State_ClaimedCoop: Event_ActionSucceeded
 State_SwapInSender_ClaimSwapCoop --> State_WaitCsv: Event_ActionFailed
+State_SwapInSender_ClaimSwapCoop --> State_AwaitCoopConfirmation: Event_ActionSucceeded
 State_ClaimedCsv
 [*] --> State_SwapInSender_CreateSwap: Event_SwapInSender_OnSwapInRequested
 State_SwapInSender_SendRequest
@@ -30,8 +34,8 @@ State_SendCancel
 State_SendCancel --> State_SwapCanceled: Event_ActionSucceeded
 State_SendCancel --> State_SwapCanceled: Event_ActionFailed
 State_SwapInSender_ClaimSwapCsv
-State_SwapInSender_ClaimSwapCsv --> State_ClaimedCsv: Event_ActionSucceeded
-State_SwapInSender_ClaimSwapCsv --> State_SwapInSender_ClaimSwapCsv: Event_OnRetry
+State_SwapInSender_ClaimSwapCsv --> State_SwapInSender_ClaimSwapCsv: Event_OnTimeout
+State_SwapInSender_ClaimSwapCsv --> State_AwaitCsvConfirmation: Event_ActionSucceeded
 State_SwapInSender_AwaitAgreement
 State_SwapInSender_AwaitAgreement --> State_SwapCanceled: Event_OnCancelReceived
 State_SwapInSender_AwaitAgreement --> State_SendCancel: Event_OnTimeout
@@ -40,4 +44,10 @@ State_SwapInSender_AwaitAgreement --> State_SendCancel: Event_Invalid_Message
 State_SwapInSender_SendTxBroadcastedMessage
 State_SwapInSender_SendTxBroadcastedMessage --> State_SwapInSender_AwaitClaimPayment: Event_ActionSucceeded
 State_SwapInSender_SendTxBroadcastedMessage --> State_WaitCsv: Event_ActionFailed
+State_AwaitCsvConfirmation
+State_AwaitCsvConfirmation --> State_AwaitCsvConfirmation: Event_OnTimeout
+State_AwaitCsvConfirmation --> State_ClaimedCsv: Event_ActionSucceeded
+State_AwaitCoopConfirmation
+State_AwaitCoopConfirmation --> State_AwaitCoopConfirmation: Event_OnTimeout
+State_AwaitCoopConfirmation --> State_ClaimedCoop: Event_ActionSucceeded
 ```

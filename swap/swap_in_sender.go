@@ -57,10 +57,18 @@ func getSwapInSenderStates() States {
 			},
 		},
 		State_SwapInSender_BroadcastOpeningTx: {
-			Action: &CheckPremiumAmount{next: &CreateAndBroadcastOpeningTransaction{}},
+			Action: &CheckPremiumAmount{next: &CreateOpeningTransaction{}},
+			Events: Events{
+				Event_ActionSucceeded: StateSwapInSenderPublishOpeningTx,
+				Event_ActionFailed:    State_SendCancel,
+			},
+		},
+		StateSwapInSenderPublishOpeningTx: {
+			Action: &PublishOpeningTransaction{},
 			Events: Events{
 				Event_ActionSucceeded: State_SwapInSender_SendTxBroadcastedMessage,
 				Event_ActionFailed:    State_SendCancel,
+				Event_OnTimeout:       StateSwapInSenderPublishOpeningTx,
 			},
 		},
 		State_SwapInSender_SendTxBroadcastedMessage: {
@@ -83,14 +91,14 @@ func getSwapInSenderStates() States {
 		State_SwapInSender_ClaimSwapCsv: {
 			Action: &StopSendMessageWithRetryWrapperAction{next: &ClaimSwapTransactionWithCsv{}},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedCsv,
-				Event_OnRetry:         State_SwapInSender_ClaimSwapCsv,
+				Event_ActionSucceeded: StateAwaitCsvConfirmation,
+				Event_OnTimeout:       State_SwapInSender_ClaimSwapCsv,
 			},
 		},
 		State_SwapInSender_ClaimSwapCoop: {
 			Action: &StopSendMessageWithRetryWrapperAction{next: &ClaimSwapTransactionCoop{}},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedCoop,
+				Event_ActionSucceeded: StateAwaitCoopConfirmation,
 				Event_ActionFailed:    State_WaitCsv,
 			},
 		},
@@ -114,9 +122,11 @@ func getSwapInSenderStates() States {
 		State_ClaimedPreimage: {
 			Action: &NoOpDoneAction{},
 		},
+		StateAwaitCsvConfirmation: awaitClaimConfirmation(StateAwaitCsvConfirmation, State_ClaimedCsv),
 		State_ClaimedCsv: {
 			Action: &AddSuspiciousPeerAction{next: &NoOpDoneAction{}},
 		},
+		StateAwaitCoopConfirmation: awaitClaimConfirmation(StateAwaitCoopConfirmation, State_ClaimedCoop),
 		State_ClaimedCoop: {
 			Action: &NoOpDoneAction{},
 		},

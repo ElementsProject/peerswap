@@ -14,6 +14,19 @@ If no swaps are returned you can safely upgrade peerswap.
 ### Restarting LND peerswapd
  - lnd: `pscli stop; /PATH/TO/peerswapd`
 
+### Pending transactions
+
+Keep the wallet and chain backend online while a local claim or refund
+is awaiting confirmation. These swaps remain in the active list until
+the transaction has three Bitcoin confirmations or two Liquid confirmations.
+After a restart, PeerSwap reuses the saved transaction. It does not raise
+the fee or sign a replacement automatically.
+
+An opening with an uncertain broadcast result stays pending. If the
+wallet cannot resolve it, inspect the wallet and node logs before taking
+further action. Keep the database and wallet backups. Do not downgrade
+while any swap is pending. Older versions cannot resume the new states.
+
 ### Restarting CLN peerswap
  - cln: `lightning-cli plugin stop peerswap; lightning-cli plugin start /PATH/TO/peerswap`
 

@@ -212,30 +212,18 @@ func (s *SwapData) HandleError(err error) EventType {
 	return Event_ActionFailed
 }
 
-// ClaimSwapTransactionWithPreimageAction spends the opening transaction to the nodes liquid wallet
+// ClaimSwapTransactionWithPreimageAction signs the taker claim after payment.
 type ClaimSwapTransactionWithPreimageAction struct{}
 
-// todo this is very critical
 func (s *ClaimSwapTransactionWithPreimageAction) Execute(services *SwapServices, swap *SwapData) EventType {
-	_, wallet, _, err := services.getOnChainServices(swap.GetChain())
+	err := prepareClaim(services, swap, func(wallet Wallet) (string, string, string, error) {
+		return wallet.CreatePreimageSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams())
+	})
 	if err != nil {
-		return swap.HandleError(err)
+		log.Infof("Retrying preimage claim: %v", err)
+		scheduleTransactionRetry(services, swap)
+		return NoOp
 	}
-
-	if swap.ClaimTxId == "" {
-		txId, _, address, err := wallet.CreatePreimageSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams())
-		if err != nil {
-			log.Infof("Error claiming tx with preimage %v", err)
-			return Event_OnRetry
-		}
-		swap.ClaimTxId = txId
-		err = wallet.SetLabel(txId, address, labels.ClaimByInvoice(swap.GetId().Short()))
-		if err != nil {
-			log.Infof("Error labeling transaction. txid: %s, label: %s, error: %v",
-				txId, labels.ClaimByInvoice(swap.GetId().Short()), err)
-		}
-	}
-
 	return Event_ActionSucceeded
 }
 
@@ -260,9 +248,24 @@ func (v *CheckPremiumAmount) Execute(services *SwapServices, swap *SwapData) Eve
 	return swap.HandleError(fmt.Errorf("unexpected swap data: %v", swap))
 }
 
-type CreateAndBroadcastOpeningTransaction struct{}
+// scheduleTransactionRetry sends Event_OnTimeout after a short delay. It
+// replaces a timeout that is still pending.
+func scheduleTransactionRetry(services *SwapServices, swap *SwapData) {
+	if swap.toCancel != nil {
+		swap.toCancel()
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	swap.toCancel = cancel
+	services.toService.addNewTimeOut(ctx, transactionRetryInterval, swap.GetId().String())
+}
 
-func (c *CreateAndBroadcastOpeningTransaction) Execute(services *SwapServices, swap *SwapData) EventType {
+// CreateOpeningTransaction prepares the opening transaction and everything that
+// is needed to refund it. It does not broadcast a Bitcoin transaction. The state
+// machine stores the swap before it enters the next state.
+type CreateOpeningTransaction struct{}
+
+// Execute prepares the opening transaction unless the swap already has one.
+func (c *CreateOpeningTransaction) Execute(services *SwapServices, swap *SwapData) EventType {
 	txWatcher, wallet, _, err := services.getOnChainServices(swap.GetChain())
 	if err != nil {
 		return swap.HandleError(err)
@@ -272,7 +275,17 @@ func (c *CreateAndBroadcastOpeningTransaction) Execute(services *SwapServices, s
 		return Event_ActionSucceeded
 	}
 
-	// Generate Preimage
+	// The height must precede the confirmation of the opening transaction. Get
+	// it first, because nothing may fail once the wallet has spent coins.
+	startingHeight, err := txWatcher.GetBlockHeight()
+	if err != nil {
+		return swap.HandleError(err)
+	}
+
+	return prepareOpeningTransaction(services, swap, wallet, startingHeight)
+}
+
+func prepareOpeningTransaction(services *SwapServices, swap *SwapData, wallet Wallet, startingHeight uint32) EventType {
 	preimage, err := lightning.GetPreimage()
 	if err != nil {
 		return swap.HandleError(err)
@@ -311,23 +324,15 @@ func (c *CreateAndBroadcastOpeningTransaction) Execute(services *SwapServices, s
 		return swap.HandleError(err)
 	}
 
-	err = wallet.SetLabel(txId, address, labels.Opening(swap.GetId().Short()))
-	if err != nil {
-		log.Infof("Error labeling transaction. txid: %s, label: %s, error: %v",
-			txId, labels.Opening(swap.GetId().Short()), err)
-	}
-	startingHeight, err := txWatcher.GetBlockHeight()
-	if err != nil {
-		return swap.HandleError(err)
-	}
 	swap.StartingBlockHeight = startingHeight
 	if swap.GetChain() == l_btc_chain && swap.GetProtocolVersion() == PEERSWAP_PROTOCOL_VERSION {
 		swap.StartingBlockHeightSet = true
 	}
 
 	swap.OpeningTxHex = txHex
-
-	message := &OpeningTxBroadcastedMessage{
+	swap.OpeningAddress = address
+	swap.OpeningTxPending = true
+	swap.OpeningTxBroadcasted = &OpeningTxBroadcastedMessage{
 		SwapId:      swap.GetId(),
 		Payreq:      payreq,
 		TxId:        txId,
@@ -335,17 +340,57 @@ func (c *CreateAndBroadcastOpeningTransaction) Execute(services *SwapServices, s
 		BlindingKey: blindingKeyHex,
 	}
 
-	swap.OpeningTxBroadcasted = message
+	return Event_ActionSucceeded
+}
 
-	nextMessage, nextMessageType, err := MarshalPeerswapMessage(message)
+// PublishOpeningTransaction runs after the FSM has saved the refund data.
+// An error response cannot prove that a preceding attempt did not succeed.
+type PublishOpeningTransaction struct{}
+
+// Execute resumes a prepared opening or reuses a previously published one.
+func (p *PublishOpeningTransaction) Execute(services *SwapServices, swap *SwapData) EventType {
+	if swap.OpeningTxBroadcasted == nil {
+		return swap.HandleError(errors.New("missing opening transaction"))
+	}
+	if swap.OpeningTxPending {
+		if err := publishOpening(services, swap); err != nil {
+			log.Infof("[Swap:%s] opening transaction still pending, retrying: %v", swap.GetId().Short(), err)
+			scheduleTransactionRetry(services, swap)
+			return NoOp
+		}
+		swap.OpeningTxPending = false
+	}
+
+	nextMessage, nextMessageType, err := MarshalPeerswapMessage(swap.OpeningTxBroadcasted)
 	if err != nil {
-		return swap.HandleError(err)
+		log.Infof("[Swap:%s] cannot encode opening message: %v", swap.GetId().Short(), err)
+		scheduleTransactionRetry(services, swap)
+		return NoOp
 	}
 
 	swap.NextMessage = nextMessage
 	swap.NextMessageType = nextMessageType
 
 	return Event_ActionSucceeded
+}
+
+func publishOpening(services *SwapServices, swap *SwapData) error {
+	_, wallet, _, err := services.getOnChainServices(swap.GetChain())
+	if err != nil {
+		return err
+	}
+	txID, txHex, err := wallet.BroadcastOpeningTransaction(
+		swap.GetOpeningParams(), swap.OpeningTxBroadcasted.TxId, swap.OpeningTxHex, swap.StartingBlockHeight,
+	)
+	if err != nil {
+		return err
+	}
+	swap.OpeningTxBroadcasted.TxId = txID
+	swap.OpeningTxHex = txHex
+	if err := wallet.SetLabel(txID, swap.OpeningAddress, labels.Opening(swap.GetId().Short())); err != nil {
+		log.Infof("Error labeling opening transaction %s: %v", txID, err)
+	}
+	return nil
 }
 
 type StopSendMessageWithRetryWrapperAction struct {
@@ -525,26 +570,14 @@ func (c *CreateSwapOutFromRequestAction) Execute(services *SwapServices, swap *S
 type ClaimSwapTransactionWithCsv struct{}
 
 func (c *ClaimSwapTransactionWithCsv) Execute(services *SwapServices, swap *SwapData) EventType {
-	_, wallet, _, err := services.getOnChainServices(swap.GetChain())
+	err := prepareClaim(services, swap, func(wallet Wallet) (string, string, string, error) {
+		return wallet.CreateCsvSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams())
+	})
 	if err != nil {
-		swap.HandleError(err)
-		return Event_OnRetry
+		log.Infof("Retrying CSV refund: %v", err)
+		scheduleTransactionRetry(services, swap)
+		return NoOp
 	}
-
-	if swap.ClaimTxId == "" {
-		txId, _, address, err := wallet.CreateCsvSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams())
-		if err != nil {
-			swap.HandleError(err)
-			return Event_OnRetry
-		}
-		swap.ClaimTxId = txId
-		err = wallet.SetLabel(txId, address, labels.ClaimByCsv(swap.GetId().Short()))
-		if err != nil {
-			log.Infof("Error labeling transaction. txid: %s, label: %s, error: %v",
-				txId, labels.ClaimByCsv(swap.GetId().Short()), err)
-		}
-	}
-
 	return Event_ActionSucceeded
 }
 
@@ -552,30 +585,20 @@ func (c *ClaimSwapTransactionWithCsv) Execute(services *SwapServices, swap *Swap
 type ClaimSwapTransactionCoop struct{}
 
 func (c *ClaimSwapTransactionCoop) Execute(services *SwapServices, swap *SwapData) EventType {
-	_, wallet, _, err := services.getOnChainServices(swap.GetChain())
+	err := prepareClaim(services, swap, func(wallet Wallet) (string, string, string, error) {
+		if swap.CoopClose == nil {
+			return "", "", "", errors.New("missing key of the peer")
+		}
+		takerKeyBytes, err := hex.DecodeString(swap.CoopClose.Privkey)
+		if err != nil {
+			return "", "", "", err
+		}
+		takerKey, _ := btcec.PrivKeyFromBytes(takerKeyBytes)
+		return wallet.CreateCoopSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams(), &Secp256k1Signer{key: takerKey})
+	})
 	if err != nil {
 		return swap.HandleError(err)
 	}
-
-	takerKeyBytes, err := hex.DecodeString(swap.CoopClose.Privkey)
-	if err != nil {
-		return swap.HandleError(err)
-	}
-	takerKey, _ := btcec.PrivKeyFromBytes(takerKeyBytes)
-
-	if swap.ClaimTxId == "" {
-		txId, _, address, err := wallet.CreateCoopSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams(), &Secp256k1Signer{key: takerKey})
-		if err != nil {
-			return swap.HandleError(err)
-		}
-		swap.ClaimTxId = txId
-		err = wallet.SetLabel(txId, address, labels.ClaimByCoop(swap.GetId().Short()))
-		if err != nil {
-			log.Infof("Error labeling transaction. txid: %s, label: %s, error: %v",
-				txId, labels.ClaimByCoop(swap.GetId().Short()), err)
-		}
-	}
-
 	return Event_ActionSucceeded
 }
 

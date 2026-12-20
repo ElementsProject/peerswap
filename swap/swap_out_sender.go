@@ -105,8 +105,8 @@ func getSwapOutSenderStates() States {
 		State_SwapOutSender_ClaimSwap: {
 			Action: &ClaimSwapTransactionWithPreimageAction{},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedPreimage,
-				Event_OnRetry:         State_SwapOutSender_ClaimSwap,
+				Event_ActionSucceeded: StateAwaitPreimageConfirmation,
+				Event_OnTimeout:       State_SwapOutSender_ClaimSwap,
 			},
 		},
 		State_SwapOutSender_SendPrivkey: {
@@ -130,6 +130,7 @@ func getSwapOutSenderStates() States {
 		State_SwapCanceled: {
 			Action: &CancelAction{},
 		},
+		StateAwaitPreimageConfirmation: awaitClaimConfirmation(StateAwaitPreimageConfirmation, State_ClaimedPreimage),
 		State_ClaimedPreimage: {
 			Action: &NoOpDoneAction{},
 		},

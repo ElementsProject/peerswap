@@ -2,10 +2,12 @@ package lwk
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
-
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +15,7 @@ import (
 	"github.com/elementsproject/peerswap/log"
 	"github.com/elementsproject/peerswap/swap"
 	"github.com/elementsproject/peerswap/wallet"
+	"github.com/vulpemventures/go-elements/transaction"
 )
 
 // Satoshi represents a Satoshi value.
@@ -270,6 +273,53 @@ func (r *LWKRpcWallet) SendRawTx(txHex string) (string, error) {
 		return "", err
 	}
 	return res, nil
+}
+
+// GetClaimConfirmations returns the confirmations of a claim, or 0 if it is
+// unconfirmed or unknown. It looks for the claim in the history of the opening
+// output.
+func (r *LWKRpcWallet) GetClaimConfirmations(claim *swap.ClaimTx) (uint32, error) {
+	openingTx, err := transaction.NewTxFromHex(claim.OpeningTxHex)
+	if err != nil {
+		return 0, fmt.Errorf("invalid opening transaction: %w", err)
+	}
+	if int(claim.OpeningVout) >= len(openingTx.Outputs) {
+		return 0, errors.New("opening transaction does not have the output")
+	}
+	hash := sha256.Sum256(openingTx.Outputs[claim.OpeningVout].Script)
+	slices.Reverse(hash[:])
+
+	ctx, cancel := context.WithTimeout(context.Background(), defaultContextTimeout)
+	defer cancel()
+	history, err := r.electrumClient.GetHistory(ctx, hex.EncodeToString(hash[:]))
+	if err != nil {
+		return 0, err
+	}
+	for _, tx := range history {
+		if tx.Hash != claim.TxID || tx.Height <= 0 {
+			continue
+		}
+		if uint32(tx.Height) > claim.Height {
+			return 0, errors.New("claim confirmation is ahead of the current tip")
+		}
+		return claim.Height - uint32(tx.Height) + 1, nil
+	}
+	return 0, nil
+}
+
+// GetRawTransaction returns a transaction, or "" if the electrum server does
+// not know it.
+func (r *LWKRpcWallet) GetRawTransaction(txID string) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultContextTimeout)
+	defer cancel()
+	txHex, err := r.electrumClient.GetRawTransaction(ctx, txID)
+	if err != nil {
+		if strings.Contains(err.Error(), "missing transaction") {
+			return "", nil
+		}
+		return "", err
+	}
+	return txHex, nil
 }
 
 func (r *LWKRpcWallet) getFeeSatPerVByte(ctx context.Context) SatPerVByte {

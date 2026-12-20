@@ -79,6 +79,12 @@ func (l *LiquidOnChain) CreateOpeningTransaction(swapParams *swap.OpeningParams)
 	return txHex, blindedScriptAddr, txId, fee, vout, nil
 }
 
+// BroadcastOpeningTransaction has nothing left to do. The Liquid wallets already
+// broadcast the transaction when creating it.
+func (l *LiquidOnChain) BroadcastOpeningTransaction(_ *swap.OpeningParams, txID, txHex string, _ uint32) (string, string, error) {
+	return txID, txHex, nil
+}
+
 // feeAmountPlaceholder is a placeholder for the fee amount
 const feeAmountPlaceholder = uint64(500)
 
@@ -120,11 +126,7 @@ func (l *LiquidOnChain) createPreimageSpendingTransaction(swapParams *swap.Openi
 		return "", "", "", err
 	}
 
-	txId, err := l.liquidWallet.SendRawTx(txHex)
-	if err != nil {
-		return "", "", "", err
-	}
-	return txId, txHex, newAddr, nil
+	return tx.TxHash().String(), txHex, newAddr, nil
 }
 
 func (l *LiquidOnChain) CreateCsvSpendingTransaction(swapParams *swap.OpeningParams, claimParams *swap.ClaimParams) (txId, txHex, address string, error error) {
@@ -151,11 +153,7 @@ func (l *LiquidOnChain) createCsvSpendingTransaction(swapParams *swap.OpeningPar
 	if err != nil {
 		return "", "", "", err
 	}
-	txId, err = l.liquidWallet.SendRawTx(txHex)
-	if err != nil {
-		return "", "", "", err
-	}
-	return txId, txHex, newAddr, nil
+	return tx.TxHash().String(), txHex, newAddr, nil
 }
 
 func (l *LiquidOnChain) CreateCoopSpendingTransaction(swapParams *swap.OpeningParams, claimParams *swap.ClaimParams, takerSigner swap.Signer) (txId, txHex, address string, error error) {
@@ -199,11 +197,24 @@ func (l *LiquidOnChain) createCoopSpendingTransaction(swapParams *swap.OpeningPa
 	if err != nil {
 		return "", "", "", err
 	}
-	txId, err = l.liquidWallet.SendRawTx(txHex)
-	if err != nil {
-		return "", "", "", err
-	}
-	return txId, txHex, refundAddr, nil
+	return spendingTx.TxHash().String(), txHex, refundAddr, nil
+}
+
+// PublishRawTransaction broadcasts a signed transaction.
+func (l *LiquidOnChain) PublishRawTransaction(txHex string) error {
+	_, err := l.liquidWallet.SendRawTx(txHex)
+	return err
+}
+
+// GetClaimConfirmations returns the confirmations of a claim, or 0 if it is
+// unconfirmed or unknown.
+func (l *LiquidOnChain) GetClaimConfirmations(claim *swap.ClaimTx) (uint32, error) {
+	return l.liquidWallet.GetClaimConfirmations(claim)
+}
+
+// GetClaimTxHex returns the claim, or "" if it is unknown.
+func (l *LiquidOnChain) GetClaimTxHex(claim *swap.ClaimTx) (string, error) {
+	return l.liquidWallet.GetRawTransaction(claim.TxID)
 }
 
 // SetLabelRequest is a request to label a transaction.
