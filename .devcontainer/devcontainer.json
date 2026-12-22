@@ -24,7 +24,6 @@
         "USER": "root",
         "RUN_INTEGRATION_TESTS": "1",
         "hardeningDisable": "all",
-        "GOROOT": "",
-        "CACHIX_AUTH_TOKEN": "eyJhbGciOiJIUzI1NiJ9.eyJqdGkiOiJmNTg3ZjViZi00ZWJiLTRhYmQtYmYzOC0xYzFlZGE3ZGE4NTQiLCJzY29wZXMiOiJjYWNoZSJ9.pzmsXqBwHFAExdVFhbdrtN1mpc4h3U3JWnej7PC-NAA"
+        "GOROOT": ""
     }
 }
