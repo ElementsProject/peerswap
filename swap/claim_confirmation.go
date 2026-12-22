@@ -87,7 +87,7 @@ func (a *confirmClaim) check(services *SwapServices, data *SwapData) (bool, erro
 	confs, lookupErr := claimDepth(wallet, claim, heightErr)
 	if lookupErr != nil {
 		// A tip or lookup error must not prevent first publication.
-		if data.lastClaimBroadcast != 0 {
+		if data.claimBroadcast {
 			return false, lookupErr
 		}
 		log.Infof("Unable to check claim %s: %v", claim.TxID, lookupErr)
@@ -97,7 +97,7 @@ func (a *confirmClaim) check(services *SwapServices, data *SwapData) (bool, erro
 		}
 		return confs >= bitcoinClaimDepth, nil
 	}
-	if data.lastClaimBroadcast != 0 && data.lastClaimBroadcast == height {
+	if data.claimBroadcast && data.lastClaimBroadcast == height {
 		return false, nil
 	}
 	return false, a.broadcast(data, wallet, validator, claim)
@@ -145,6 +145,7 @@ func (a *confirmClaim) broadcast(data *SwapData, wallet Wallet, validator Valida
 	if err := wallet.PublishRawTransaction(data.ClaimTxHex); err != nil {
 		return err
 	}
+	data.claimBroadcast = true
 	data.lastClaimBroadcast = claim.Height
 	if data.ClaimAddress != "" {
 		a.labelClaim(wallet, data)

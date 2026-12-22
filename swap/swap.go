@@ -119,9 +119,11 @@ type SwapData struct {
 	// Old records with an opening transaction were already broadcast.
 	OpeningTxPending bool `json:"opening_tx_pending,omitempty"`
 	// These bytes must be durable before a wallet publishes the claim.
-	ClaimTxHex         string `json:"claim_tx_hex,omitempty"`
-	ClaimAddress       string `json:"claim_address,omitempty"`
-	ClaimStartHeight   uint32 `json:"claim_start_height,omitempty"`
+	ClaimTxHex       string `json:"claim_tx_hex,omitempty"`
+	ClaimAddress     string `json:"claim_address,omitempty"`
+	ClaimStartHeight uint32 `json:"claim_start_height,omitempty"`
+	// A successful send can precede the first available block height.
+	claimBroadcast     bool
 	lastClaimBroadcast uint32
 	ClaimPaymentHash   string `json:"claim_payment_hash"`
 	ClaimPreimage      string `json:"claim_preimage"`

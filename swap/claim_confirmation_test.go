@@ -20,12 +20,13 @@ type claimTestWallet struct {
 	signs                       int
 	sent                        []string
 	height, confirmations       uint32
+	heightErr                   error
 	signErr, sendErr, lookupErr error
 	beforeSend                  func()
 	legacyHex                   string
 }
 
-func (w *claimTestWallet) GetBlockHeight() (uint32, error) { return w.height, nil }
+func (w *claimTestWallet) GetBlockHeight() (uint32, error) { return w.height, w.heightErr }
 
 func (w *claimTestWallet) GetClaimConfirmations(*ClaimTx) (uint32, error) {
 	return w.confirmations, w.lookupErr
@@ -228,6 +229,34 @@ func TestPendingClaimRetriesSigningAndLookup(t *testing.T) {
 	done, err = fsm.SendEvent(Event_OnTimeout, nil)
 	assertNoError(t, err)
 	assertEqual(t, true, done)
+}
+
+func TestClaimBroadcastWithoutBlockHeight(t *testing.T) {
+	fsm, w, _ := newPendingClaim(t, btc_chain, State_SwapInReceiver_ClaimSwap)
+	w.height, w.heightErr = 0, errNodeDown
+	w.sendErr = errNodeDown
+	done, err := fsm.Recover()
+	assertNoError(t, err)
+	assertEqual(t, false, done)
+	assertEqual(t, 1, len(w.sent))
+
+	// Retry the failed send even with no tip. Once accepted, wait for
+	// the watcher to recover before considering another broadcast.
+	w.sendErr = nil
+	for range 4 {
+		done, err = fsm.SendEvent(Event_OnTimeout, nil)
+		assertNoError(t, err)
+		assertEqual(t, false, done)
+		assertEqual(t, 2, len(w.sent))
+	}
+
+	w.height, w.heightErr = 800012, nil
+	w.confirmations = bitcoinClaimDepth
+	done, err = fsm.SendEvent(Event_OnTimeout, nil)
+	assertNoError(t, err)
+	assertEqual(t, true, done)
+	assertEqual(t, 2, len(w.sent))
+	assertEqual(t, 1, w.signs)
 }
 
 func TestLegacyOpeningAlreadyPublished(t *testing.T) {
