@@ -237,6 +237,25 @@ func (cl *ClightningClient) getMaxHtlcAmtMsat(scid, nodeId string) (uint64, erro
 	return htlcMaximumMilliSatoshis, nil
 }
 
+// HasChannel checks the requested channel against the connected peer in CLN.
+func (cl *ClightningClient) HasChannel(peerID, scid string) (bool, error) {
+	var res ListPeerChannelsResponse
+	if err := cl.glightning.Request(ListPeerChannelsRequest{Id: peerID}, &res); err != nil {
+		return false, err
+	}
+	return cl.hasActiveChannel(res.Channels, peerID, scid), nil
+}
+
+func (cl *ClightningClient) hasActiveChannel(channels []PeerChannel, peerID, scid string) bool {
+	id := lightning.Scid(scid).ClnStyle()
+	for _, ch := range channels {
+		if ch.PeerId == peerID && ch.ShortChannelId == id {
+			return cl.checkChannel(ch) == nil
+		}
+	}
+	return false
+}
+
 // SpendableMsat returns an estimate of the total we could send through the
 // channel with given scid. Falls back to the owned amount in the channel.
 func (cl *ClightningClient) SpendableMsat(scid string) (uint64, error) {

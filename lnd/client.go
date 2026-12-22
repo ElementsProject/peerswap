@@ -103,6 +103,26 @@ func (l *Client) getMaxHtlcAmtMsat(chanId uint64, pubkey string) (uint64, error)
 	return maxHtlcAmtMsat, nil
 }
 
+// HasChannel checks the requested channel against the active peer in LND.
+func (l *Client) HasChannel(peerID, scid string) (bool, error) {
+	key, err := hex.DecodeString(peerID)
+	if err != nil {
+		return false, err
+	}
+	res, err := l.lndClient.ListChannels(l.ctx, &lnrpc.ListChannelsRequest{Peer: key, ActiveOnly: true})
+	if err != nil {
+		return false, err
+	}
+	id := lightning.Scid(scid).LndStyle()
+	for _, ch := range res.GetChannels() {
+		channelID := lnwire.NewShortChanIDFromInt(ch.GetChanId())
+		if ch.GetRemotePubkey() == peerID && channelID.String() == id {
+			return ch.GetActive(), nil
+		}
+	}
+	return false, nil
+}
+
 // SpendableMsat returns an estimate of the total we could send through the
 // channel with given scid.
 func (l *Client) SpendableMsat(scid string) (uint64, error) {
