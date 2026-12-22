@@ -200,6 +200,16 @@ func (s *SwapStateMachine) sendEventLocked(
 		return true, nil
 	}
 
+	// Check the transition before a peer message can change swap data or
+	// turn an out-of-order event into an invalid-message transition.
+	if _, peerMessage := eventCtx.(PeerMessage); peerMessage && !s.EventIsValid(event) {
+		// The sender repeats an opening until it sees a claim or refund.
+		if event == Event_OnTxOpenedMessage && s.Data.OpeningTxBroadcasted != nil {
+			return false, AlreadyExistsError
+		}
+		return false, ErrEventRejected
+	}
+
 	// validate and apply event context
 	if eventCtx != nil {
 		if err := eventCtx.Validate(s.Data); err != nil {
