@@ -18,6 +18,30 @@ type DummyPayerWaiter struct {
 	totalPayed uint64
 }
 
+func TestCustomMessageHeader(t *testing.T) {
+	const peerID = "peer"
+	client := &ClightningClient{}
+	calls := 0
+	client.AddMessageHandler(func(peer, kind string, payload []byte) error {
+		calls++
+		if peer != peerID || kind != "a455" || string(payload) != "{}" {
+			t.Fatal("unexpected custom message")
+		}
+		return nil
+	})
+	for _, event := range []*glightning.CustomMsgReceivedEvent{
+		nil, {}, {Payload: "a"}, {Payload: "a45"}, {PeerId: peerID, Payload: "a4557b7d"},
+	} {
+		resp, err := client.OnCustomMsg(event)
+		if err != nil || resp == nil || resp.Result != (&glightning.CustomMsgReceivedEvent{}).Continue().Result {
+			t.Fatalf("expected CLN to continue, got %v, %v", resp, err)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("got %d messages, want one complete frame", calls)
+	}
+}
+
 func TestBuildDirectClaimRouteCLTVBoundary(t *testing.T) {
 	const channelID = "1x2x3"
 	invoice := &glightning.DecodedBolt11{

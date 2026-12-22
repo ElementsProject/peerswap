@@ -26,6 +26,15 @@ func TestPeerMessagesRequireSwapID(t *testing.T) {
 	assertEqual(t, 0, len(service.activeSwaps))
 }
 
+func TestPollMessagesBypassSwapValidation(t *testing.T) {
+	service := NewSwapService(&SwapServices{})
+	for _, kind := range []messages.MessageType{messages.MESSAGETYPE_POLL, messages.MESSAGETYPE_REQUEST_POLL} {
+		assertNoError(t, service.OnMessageReceived("peer", messages.MessageTypeToHexString(kind), []byte("{}")))
+	}
+	assertEqual(t, 0, len(service.lastMsgLog))
+	assertEqual(t, 0, len(service.activeSwaps))
+}
+
 func TestUnexpectedAgreementDoesNotChangeSwap(t *testing.T) {
 	store := &dummyStore{dataMap: make(map[string]*SwapStateMachine)}
 	fsm := newSwapOutSenderFSM(&SwapServices{swapStore: store}, "self", "peer")

@@ -400,6 +400,10 @@ func (cl *ClightningClient) SendMessage(peerId string, message []byte, messageTy
 
 // OnCustomMsg is the hook that c-lightning calls
 func (cl *ClightningClient) OnCustomMsg(event *glightning.CustomMsgReceivedEvent) (*glightning.CustomMsgReceivedResponse, error) {
+	// CLN encodes the two-byte message type as four hex characters.
+	if event == nil || len(event.Payload) < 4 {
+		return event.Continue(), nil
+	}
 	typeString := event.Payload[:4]
 	payload := event.Payload[4:]
 	payloadDecoded, err := hex.DecodeString(payload)
