@@ -56,6 +56,14 @@ var (
 	defaultGrpcRetryCodesWithMsg []grpc_retry.CodeWithMsg = []grpc_retry.CodeWithMsg{
 		{
 			Code: codes.Unknown,
+			Msg:  "waiting to start, RPC services not available",
+		},
+		{
+			Code: codes.Unknown,
+			Msg:  "wallet locked, unlock it to enable full RPC access",
+		},
+		{
+			Code: codes.Unknown,
 			Msg:  "the RPC server is in the process of starting up, but not yet ready to accept calls",
 		},
 		{
