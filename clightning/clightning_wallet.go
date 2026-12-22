@@ -82,27 +82,36 @@ type openingTxBackend interface {
 // BroadcastOpeningTransaction signs and broadcasts the prepared opening
 // transaction.
 func (cl *ClightningClient) BroadcastOpeningTransaction(swapParams *swap.OpeningParams, txID, _ string, _ uint32) (finalTxID, finalTxHex string, err error) {
-	return broadcastOpeningTransaction(cl.glightning, cl.bitcoinChain, swapParams, txID)
+	return cl.broadcastOpeningTransaction(cl.glightning, swapParams, txID)
 }
 
-func broadcastOpeningTransaction(backend openingTxBackend, chain *onchain.BitcoinOnChain, swapParams *swap.OpeningParams, txID string) (finalTxID, finalTxHex string, err error) {
+var errOpeningNotListed = errors.New("wallet does not list the opening transaction yet")
+
+func (cl *ClightningClient) broadcastOpeningTransaction(
+	backend openingTxBackend, swapParams *swap.OpeningParams, txID string,
+) (string, string, error) {
 	// Core Lightning forgets a prepared transaction once it has been sent, so
 	// sending it again fails. Check first whether an earlier call succeeded.
+	chain := cl.bitcoinChain
 	known, err := findOpeningTransaction(backend, chain, swapParams)
 	if err != nil {
 		return "", "", fmt.Errorf("could not look up opening transaction: %w", err)
 	}
 	if known != nil {
+		cl.unlistedOpenings.Delete(txID)
 		return known.Hash, known.RawTx, nil
+	}
+	if _, accepted := cl.unlistedOpenings.Load(txID); accepted {
+		return "", "", errOpeningNotListed
 	}
 
 	sent, sendErr := backend.SendTx(txID)
 	if sendErr == nil {
-		// txsend can return unsigned bytes. If signing changed the ID, find
-		// the final wallet transaction before deriving the claim outpoint.
-		if id, err := chain.TxIdFromHex(sent.SignedTx); err == nil && id == sent.TxId {
+		if cl.hasFinalOpeningTx(sent) {
 			return sent.TxId, sent.SignedTx, nil
 		}
+		// Keep the acceptance even if the next wallet lookup fails.
+		cl.unlistedOpenings.Store(txID, struct{}{})
 	} else {
 		var rpcErr *jrpc2.RpcError
 		if !errors.As(sendErr, &rpcErr) {
@@ -115,12 +124,23 @@ func broadcastOpeningTransaction(backend openingTxBackend, chain *onchain.Bitcoi
 		return "", "", fmt.Errorf("look up opening transaction after txsend: %w", err)
 	}
 	if known != nil {
+		cl.unlistedOpenings.Delete(txID)
 		return known.Hash, known.RawTx, nil
 	}
 	if sendErr != nil {
 		return "", "", fmt.Errorf("%w: %w", swap.ErrOpeningTxRejected, sendErr)
 	}
-	return "", "", errors.New("wallet does not list the opening transaction yet")
+	return "", "", errOpeningNotListed
+}
+
+// txsend can return unsigned bytes. If signing changed the ID, wait for
+// the final wallet transaction before deriving the claim outpoint.
+func (cl *ClightningClient) hasFinalOpeningTx(sent *glightning.TxResult) bool {
+	if sent == nil {
+		return false
+	}
+	id, err := cl.bitcoinChain.TxIdFromHex(sent.SignedTx)
+	return err == nil && id == sent.TxId
 }
 
 // findOpeningTransaction returns the wallet transaction that pays the opening

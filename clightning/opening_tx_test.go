@@ -65,6 +65,30 @@ func TestBroadcastOpeningTransaction(t *testing.T) {
 	changedID := glightning.TxResult{TxId: knownOpeningID, SignedTx: txHex}
 	known := []glightning.Transaction{{Hash: "bad", RawTx: "zz"}, {Hash: knownOpeningID, RawTx: txHex}}
 	rpcErr := &jrpc2.RpcError{Code: -1, Message: "not an unreleased txid"}
+	t.Run("accepted before wallet listing catches up", func(t *testing.T) {
+		client := &ClightningClient{bitcoinChain: chain}
+		backend := &openingBackend{result: changedID}
+		broadcast := func() (string, string, error) {
+			return client.broadcastOpeningTransaction(backend, params, "prepared")
+		}
+		for range 2 {
+			_, _, err := broadcast()
+			if !errors.Is(err, errOpeningNotListed) {
+				t.Fatalf("expected an unresolved opening, got %v", err)
+			}
+			// CLN forgets the prepared ID once txsend accepts it.
+			backend.sendErr = rpcErr
+		}
+		backend.after = known
+		id, signed, err := broadcast()
+		if err != nil || id != knownOpeningID || signed != txHex {
+			t.Fatalf("failed to recover the wallet transaction: id=%q err=%v", id, err)
+		}
+		if backend.sent != 1 {
+			t.Fatalf("got %d sends, want one", backend.sent)
+		}
+	})
+
 	for _, test := range []struct {
 		name         string
 		backend      openingBackend
@@ -82,7 +106,8 @@ func TestBroadcastOpeningTransaction(t *testing.T) {
 		{name: "lookup failed", backend: openingBackend{listErr: rpcErr}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			txID, _, err := broadcastOpeningTransaction(&test.backend, chain, params, "txid")
+			client := &ClightningClient{bitcoinChain: chain}
+			txID, _, err := client.broadcastOpeningTransaction(&test.backend, params, "txid")
 			if got, want := txID, test.wantID; got != want {
 				t.Fatalf("got %v, want %v", got, want)
 			}
