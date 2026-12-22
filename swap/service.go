@@ -420,6 +420,9 @@ func (s *SwapService) SwapOut(peer string, chain string, channelId string, initi
 	if chain == l_btc_chain {
 		return nil, ErrNewLiquidSwapsDisabled
 	}
+	if !validSwapAmount(amtSat) {
+		return nil, errSwapAmount
+	}
 	if !s.swapServices.policy.NewSwapsAllowed() {
 		return nil, fmt.Errorf("swaps are disabled")
 	}
@@ -479,6 +482,9 @@ func (s *SwapService) SwapOut(peer string, chain string, channelId string, initi
 func (s *SwapService) SwapIn(peer string, chain string, channelId string, initiator string, amtSat uint64, premiumLimitRatePPM int64) (*SwapStateMachine, error) {
 	if chain == l_btc_chain {
 		return nil, ErrNewLiquidSwapsDisabled
+	}
+	if !validSwapAmount(amtSat) {
+		return nil, errSwapAmount
 	}
 	if !s.swapServices.policy.NewSwapsAllowed() {
 		return nil, fmt.Errorf("swaps are disabled")
@@ -585,6 +591,9 @@ func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, mes
 		premiumValue int64
 		err          error
 	)
+	if !validSwapAmount(message.Amount) {
+		return errSwapAmount
+	}
 	// Network is the desired on-chain network to use. This can be:
 	// Bitcoin: mainnet, testnet, signet, regtest
 	// Liquid: The field is left blank as the asset id also defines the bitcoinNetwork.
@@ -686,6 +695,9 @@ func (s *SwapService) OnSwapOutRequestReceived(swapId *SwapId, peerId string, me
 		premiumValue int64
 		err          error
 	)
+	if !validSwapAmount(message.Amount) {
+		return errSwapAmount
+	}
 	// Network is the desired on-chain network to use. This can be:
 	// Bitcoin: mainnet, testnet, signet, regtest
 	// Liquid: The field is left blank as the asset id also defines the bitcoinNetwork.

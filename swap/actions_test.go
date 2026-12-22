@@ -22,6 +22,7 @@ func TestCheckPremiumAmount_Execute(t *testing.T) {
 					Premium: 100,
 				},
 				SwapInRequest: &SwapInRequestMessage{
+					Amount:       10_000,
 					PremiumLimit: 200,
 				},
 			},
@@ -33,6 +34,7 @@ func TestCheckPremiumAmount_Execute(t *testing.T) {
 					Premium: 300,
 				},
 				SwapInRequest: &SwapInRequestMessage{
+					Amount:       10_000,
 					PremiumLimit: 200,
 				},
 			},
@@ -44,6 +46,7 @@ func TestCheckPremiumAmount_Execute(t *testing.T) {
 					Premium: 100,
 				},
 				SwapOutRequest: &SwapOutRequestMessage{
+					Amount:       10_000,
 					PremiumLimit: 200,
 				},
 			},
@@ -55,6 +58,7 @@ func TestCheckPremiumAmount_Execute(t *testing.T) {
 					Premium: 300,
 				},
 				SwapOutRequest: &SwapOutRequestMessage{
+					Amount:       10_000,
 					PremiumLimit: 200,
 				},
 			},
