@@ -12,18 +12,29 @@ var (
 )
 
 func validSwapAmount(amount uint64) bool {
-	return amount > 0 && amount <= btcutil.MaxSatoshi
+	return signedSwapAmount(amount) > 0
+}
+
+// signedSwapAmount returns zero for amounts outside the monetary range.
+func signedSwapAmount(amount uint64) int64 {
+	if amount > btcutil.MaxSatoshi {
+		return 0
+	}
+	return int64(amount)
 }
 
 // amountWithPremium returns zero for invalid terms. Both the base and
 // adjusted amounts must be positive and safe to convert to millisatoshis.
 func amountWithPremium(amount uint64, fee int64) uint64 {
-	if !validSwapAmount(amount) {
+	base := signedSwapAmount(amount)
+	if base == 0 || fee >= base {
 		return 0
 	}
-	base := int64(amount)
-	if fee <= -base || fee >= base || fee > btcutil.MaxSatoshi-base {
+	// A positive fee is smaller than the bounded base. Adding a negative
+	// fee to a positive base cannot underflow.
+	total := base + fee
+	if total <= 0 || total > btcutil.MaxSatoshi {
 		return 0
 	}
-	return uint64(base + fee)
+	return uint64(total)
 }
