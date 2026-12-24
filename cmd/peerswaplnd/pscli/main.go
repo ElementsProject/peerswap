@@ -162,8 +162,11 @@ var (
 		Action: reloadPolicyFile,
 	}
 	listRequestedSwapsCommand = cli.Command{
-		Name:   "listswaprequests",
-		Usage:  "lists requested swaps by peers",
+		Name:  "listswaprequests",
+		Usage: "lists recorded rejections of incoming swap requests by peer",
+		Description: "Shows each recorded request and its rejection reason. " +
+			"PeerSwap does not record requests that fail initial checks, including the allowlist check. " +
+			"Previously saved entries remain visible.",
 		Flags:  []cli.Flag{},
 		Action: listRequestedSwaps,
 	}
