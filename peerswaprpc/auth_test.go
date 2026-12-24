@@ -155,7 +155,8 @@ func TestAuthTokenFilePermissions(t *testing.T) {
 	if err != nil || info.Mode().Perm() != 0o600 {
 		t.Fatalf("expected owner-only token file, got %v (%v)", info, err)
 	}
-	if err := os.Chmod(path, 0o644); err != nil {
+	err = os.Chmod(path, 0o644) // #nosec G302 -- Exercise rejection of a public test file.
+	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadOrCreateAuthToken(path); err == nil {

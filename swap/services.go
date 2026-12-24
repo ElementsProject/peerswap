@@ -83,7 +83,11 @@ type Wallet interface {
 	// called repeatedly. It returns ErrOpeningTxRejected only if the node
 	// answered that it did not accept the transaction. After any other error
 	// the transaction may have been broadcast.
-	BroadcastOpeningTransaction(swapParams *OpeningParams, txID, txHex string, startingHeight uint32) (finalTxID, finalTxHex string, err error)
+	BroadcastOpeningTransaction(
+		swapParams *OpeningParams,
+		txID, txHex string,
+		startingHeight uint32,
+	) (finalTxID, finalTxHex string, err error)
 	// CreatePreimageSpendingTransaction, CreateCsvSpendingTransaction and
 	// CreateCoopSpendingTransaction sign a claim of the opening output. They do
 	// not broadcast it, so that the swap can store it first.

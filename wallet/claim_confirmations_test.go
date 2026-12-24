@@ -12,8 +12,10 @@ import (
 	"github.com/elementsproject/peerswap/swap"
 )
 
-const testOpeningID = "opening"
-const testClaimID = "claim"
+const (
+	testOpeningID = "opening"
+	testClaimID   = "claim"
+)
 
 // txOutClient answers gettxout and getrawtransaction from maps.
 type txOutClient struct {
@@ -53,7 +55,13 @@ func (c *txOutClient) GetRawtransaction(txid string) (string, error) {
 }
 
 func TestElementsClaimConfirmations(t *testing.T) {
-	claim := &swap.ClaimTx{TxID: testClaimID, OpeningTxID: testOpeningID, OpeningVout: 1, StartingHeight: 98, Height: 100}
+	claim := &swap.ClaimTx{
+		TxID:           testClaimID,
+		OpeningTxID:    testOpeningID,
+		OpeningVout:    1,
+		StartingHeight: 98,
+		Height:         100,
+	}
 	for _, tc := range []struct {
 		name string
 		outs map[string]*gelements.TxOutResp
@@ -81,7 +89,13 @@ func TestElementsClaimConfirmations(t *testing.T) {
 }
 
 func TestElementsSpentClaimOutput(t *testing.T) {
-	claim := &swap.ClaimTx{TxID: testClaimID, OpeningTxID: testOpeningID, OpeningVout: 1, StartingHeight: 98, Height: 100}
+	claim := &swap.ClaimTx{
+		TxID:           testClaimID,
+		OpeningTxID:    testOpeningID,
+		OpeningVout:    1,
+		StartingHeight: 98,
+		Height:         100,
+	}
 	for _, tc := range []struct {
 		name    string
 		blocks  map[string]string

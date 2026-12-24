@@ -12,8 +12,10 @@ import (
 	"go.etcd.io/bbolt"
 )
 
-const testClaimID = "claim"
-const testSignedClaim = "signed"
+const (
+	testClaimID     = "claim"
+	testSignedClaim = "signed"
+)
 
 type claimTestWallet struct {
 	*dummyChain
@@ -57,17 +59,30 @@ func (w *claimTestWallet) sign() (string, string, string, error) {
 	return testClaimID, testSignedClaim, "address", w.signErr
 }
 
-func (w *claimTestWallet) CreatePreimageSpendingTransaction(*OpeningParams, *ClaimParams) (string, string, string, error) {
-	return w.sign()
-}
-func (w *claimTestWallet) CreateCsvSpendingTransaction(*OpeningParams, *ClaimParams) (string, string, string, error) {
-	return w.sign()
-}
-func (w *claimTestWallet) CreateCoopSpendingTransaction(*OpeningParams, *ClaimParams, Signer) (string, string, string, error) {
+func (w *claimTestWallet) CreatePreimageSpendingTransaction(
+	*OpeningParams,
+	*ClaimParams,
+) (string, string, string, error) {
 	return w.sign()
 }
 
-func newPendingClaim(t *testing.T, chain string, state StateType) (*SwapStateMachine, *claimTestWallet, *snapshotStore) {
+func (w *claimTestWallet) CreateCsvSpendingTransaction(*OpeningParams, *ClaimParams) (string, string, string, error) {
+	return w.sign()
+}
+
+func (w *claimTestWallet) CreateCoopSpendingTransaction(
+	*OpeningParams,
+	*ClaimParams,
+	Signer,
+) (string, string, string, error) {
+	return w.sign()
+}
+
+func newPendingClaim(
+	t *testing.T,
+	chain string,
+	state StateType,
+) (*SwapStateMachine, *claimTestWallet, *snapshotStore) {
 	t.Helper()
 	services := getSwapServices(t, nil)
 	w := &claimTestWallet{dummyChain: services.bitcoinWallet.(*dummyChain), height: 800010}
@@ -142,7 +157,10 @@ func TestClaimRecoveryFromDurableSignature(t *testing.T) {
 			}
 			wallet.height++
 			tick(false)
-			if got, want := wallet.sent, []string{testSignedClaim, testSignedClaim, testSignedClaim}; !slices.Equal(got, want) {
+			if got, want := wallet.sent, []string{testSignedClaim, testSignedClaim, testSignedClaim}; !slices.Equal(
+				got,
+				want,
+			) {
 				t.Fatalf("got %v, want %v", got, want)
 			}
 			wallet.confirmations = tc.depth - 1
@@ -182,7 +200,10 @@ func TestNoPublicationOnFailedCheckpoint(t *testing.T) {
 	f := newOpeningFixture(t)
 	f.services.swapStore = &failingCheckpoint{f.store}
 	_, _, pubkey, _, _ := getTestParams()
-	_, err = f.fsm.SendEvent(Event_SwapInSender_OnAgreementReceived, &SwapInAgreementMessage{SwapId: f.fsm.SwapId, Pubkey: pubkey})
+	_, err = f.fsm.SendEvent(
+		Event_SwapInSender_OnAgreementReceived,
+		&SwapInAgreementMessage{SwapId: f.fsm.SwapId, Pubkey: pubkey},
+	)
 	if err == nil || !strings.Contains(err.Error(), "storage unavailable") {
 		t.Fatalf("expected checkpoint failure, got %v", err)
 	}
@@ -281,7 +302,7 @@ func TestClaimSurvivesDatabaseReopen(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "swaps.db")
 	open := func() *bbolt.DB {
 		t.Helper()
-		db, err := bbolt.Open(path, 0600, nil)
+		db, err := bbolt.Open(path, 0o600, nil)
 		assertNoError(t, err)
 		store, err := NewBboltStore(db)
 		assertNoError(t, err)

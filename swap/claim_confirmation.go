@@ -19,7 +19,8 @@ const (
 // The FSM checkpoints the signed transaction before entering the
 // confirmation state, including when replaying an action during recovery.
 func prepareClaim(services *SwapServices, data *SwapData,
-	sign func(Wallet) (txID, txHex, address string, err error)) error {
+	sign func(Wallet) (txID, txHex, address string, err error),
+) error {
 	if data.ClaimTxId != "" {
 		// Older records may contain only an ID. Never sign a competing claim.
 		return nil

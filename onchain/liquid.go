@@ -81,7 +81,11 @@ func (l *LiquidOnChain) CreateOpeningTransaction(swapParams *swap.OpeningParams)
 
 // BroadcastOpeningTransaction has nothing left to do. The Liquid wallets already
 // broadcast the transaction when creating it.
-func (l *LiquidOnChain) BroadcastOpeningTransaction(_ *swap.OpeningParams, txID, txHex string, _ uint32) (string, string, error) {
+func (l *LiquidOnChain) BroadcastOpeningTransaction(
+	_ *swap.OpeningParams,
+	txID, txHex string,
+	_ uint32,
+) (string, string, error) {
 	return txID, txHex, nil
 }
 

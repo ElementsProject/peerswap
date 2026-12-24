@@ -58,7 +58,9 @@ func TestLWKClaimConfirmations(t *testing.T) {
 	}
 
 	rpc := mock.NewMockRPC(gomock.NewController(t))
-	rpc.EXPECT().GetHistory(gomock.Any(), scripthash).Return([]*electrum.GetMempoolResult{{Hash: testClaimID, Height: 111}}, nil)
+	rpc.EXPECT().
+		GetHistory(gomock.Any(), scripthash).
+		Return([]*electrum.GetMempoolResult{{Hash: testClaimID, Height: 111}}, nil)
 	_, err = (&LWKRpcWallet{electrumClient: rpc}).GetClaimConfirmations(claim)
 	if err == nil {
 		t.Fatal("expected an error for a confirmation beyond the tip")

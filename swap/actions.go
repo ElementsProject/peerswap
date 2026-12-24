@@ -594,7 +594,11 @@ func (c *ClaimSwapTransactionCoop) Execute(services *SwapServices, swap *SwapDat
 			return "", "", "", err
 		}
 		takerKey, _ := btcec.PrivKeyFromBytes(takerKeyBytes)
-		return wallet.CreateCoopSpendingTransaction(swap.GetOpeningParams(), swap.GetClaimParams(), &Secp256k1Signer{key: takerKey})
+		return wallet.CreateCoopSpendingTransaction(
+			swap.GetOpeningParams(),
+			swap.GetClaimParams(),
+			&Secp256k1Signer{key: takerKey},
+		)
 	})
 	if err != nil {
 		return swap.HandleError(err)

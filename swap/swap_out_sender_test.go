@@ -529,7 +529,11 @@ func (d *dummyChain) PublishRawTransaction(string) error {
 	return nil
 }
 
-func (d *dummyChain) BroadcastOpeningTransaction(_ *OpeningParams, txID, txHex string, _ uint32) (string, string, error) {
+func (d *dummyChain) BroadcastOpeningTransaction(
+	_ *OpeningParams,
+	txID, txHex string,
+	_ uint32,
+) (string, string, error) {
 	return txID, txHex, nil
 }
 

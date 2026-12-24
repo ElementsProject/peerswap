@@ -32,12 +32,18 @@ type openingWallet struct {
 
 func (w *openingWallet) GetBlockHeight() (uint32, error) { return 100, w.heightErr }
 
-func (w *openingWallet) CreateOpeningTransaction(p *OpeningParams) (txHex, address, txID string, fee uint64, vout uint32, err error) {
+func (w *openingWallet) CreateOpeningTransaction(
+	p *OpeningParams,
+) (txHex, address, txID string, fee uint64, vout uint32, err error) {
 	w.created++
 	return w.dummyChain.CreateOpeningTransaction(p)
 }
 
-func (w *openingWallet) BroadcastOpeningTransaction(_ *OpeningParams, txID, txHex string, height uint32) (finalTxID, finalTxHex string, err error) {
+func (w *openingWallet) BroadcastOpeningTransaction(
+	_ *OpeningParams,
+	txID, txHex string,
+	height uint32,
+) (finalTxID, finalTxHex string, err error) {
 	if height != 100 {
 		return "", "", fmt.Errorf("unexpected height %d", height)
 	}
@@ -84,7 +90,10 @@ func newOpeningFixture(t *testing.T) *openingFixture {
 func (f *openingFixture) agree(t *testing.T) {
 	t.Helper()
 	_, _, pubkey, _, _ := getTestParams()
-	_, err := f.fsm.SendEvent(Event_SwapInSender_OnAgreementReceived, &SwapInAgreementMessage{SwapId: f.fsm.SwapId, Pubkey: pubkey})
+	_, err := f.fsm.SendEvent(
+		Event_SwapInSender_OnAgreementReceived,
+		&SwapInAgreementMessage{SwapId: f.fsm.SwapId, Pubkey: pubkey},
+	)
 	assertNoError(t, err)
 }
 

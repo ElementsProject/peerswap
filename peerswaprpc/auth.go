@@ -73,7 +73,7 @@ func LoadOrCreateAuthToken(path string) (string, error) {
 
 // ReadAuthToken loads an owner-only file containing a hex-encoded RPC token.
 func ReadAuthToken(path string) (string, error) {
-	f, err := os.Open(path)
+	f, err := os.Open(path) // #nosec G304 -- The local operator chooses the token file.
 	if err != nil {
 		return "", err
 	}
@@ -104,18 +104,22 @@ func ReadAuthToken(path string) (string, error) {
 // AuthServerOptions makes a gRPC server reject every call without the token.
 func AuthServerOptions(token string) []grpc.ServerOption {
 	return []grpc.ServerOption{
-		grpc.UnaryInterceptor(func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
-			if !isAuthorized(ctx, token) {
-				return nil, errUnauthenticated
-			}
-			return handler(ctx, req)
-		}),
-		grpc.StreamInterceptor(func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
-			if !isAuthorized(stream.Context(), token) {
-				return errUnauthenticated
-			}
-			return handler(srv, stream)
-		}),
+		grpc.UnaryInterceptor(
+			func(ctx context.Context, req any, _ *grpc.UnaryServerInfo, handler grpc.UnaryHandler) (any, error) {
+				if !isAuthorized(ctx, token) {
+					return nil, errUnauthenticated
+				}
+				return handler(ctx, req)
+			},
+		),
+		grpc.StreamInterceptor(
+			func(srv any, stream grpc.ServerStream, _ *grpc.StreamServerInfo, handler grpc.StreamHandler) error {
+				if !isAuthorized(stream.Context(), token) {
+					return errUnauthenticated
+				}
+				return handler(srv, stream)
+			},
+		),
 	}
 }
 
