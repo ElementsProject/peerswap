@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/elementsproject/glightning/glightning"
 	"github.com/elementsproject/glightning/jrpc2"
@@ -81,7 +82,11 @@ type openingTxBackend interface {
 
 // BroadcastOpeningTransaction signs and broadcasts the prepared opening
 // transaction.
-func (cl *ClightningClient) BroadcastOpeningTransaction(swapParams *swap.OpeningParams, txID, _ string, _ uint32) (finalTxID, finalTxHex string, err error) {
+func (cl *ClightningClient) BroadcastOpeningTransaction(
+	swapParams *swap.OpeningParams,
+	txID, _ string,
+	_ uint32,
+) (finalTxID, finalTxHex string, err error) {
 	return cl.broadcastOpeningTransaction(cl.glightning, swapParams, txID)
 }
 
@@ -146,7 +151,11 @@ func (cl *ClightningClient) hasFinalOpeningTx(sent *glightning.TxResult) bool {
 // findOpeningTransaction returns the wallet transaction that pays the opening
 // output, or nil. The script is unique to the swap. The id is not used because
 // signing a nested segwit input changes it.
-func findOpeningTransaction(backend openingTxBackend, chain *onchain.BitcoinOnChain, swapParams *swap.OpeningParams) (*glightning.Transaction, error) {
+func findOpeningTransaction(
+	backend openingTxBackend,
+	chain *onchain.BitcoinOnChain,
+	swapParams *swap.OpeningParams,
+) (*glightning.Transaction, error) {
 	txs, err := backend.ListTransactions()
 	if err != nil {
 		return nil, err
@@ -188,12 +197,20 @@ func (cl *ClightningClient) GetTxConfirmations(txID string, _ uint32) (uint32, e
 		if err != nil {
 			return 0, err
 		}
-		if info.Blockheight < tx.Blockheight {
-			return 1, nil
-		}
-		return uint32(info.Blockheight - tx.Blockheight + 1), nil
+		return confirmedTxDepth(info.Blockheight, tx.Blockheight)
 	}
 	return 0, nil
+}
+
+func confirmedTxDepth(tip, height uint) (uint32, error) {
+	if tip < height {
+		return 1, nil
+	}
+	confirmations := tip - height + 1
+	if confirmations > math.MaxUint32 {
+		return 0, fmt.Errorf("confirmation count %d exceeds uint32", confirmations)
+	}
+	return uint32(confirmations), nil
 }
 
 // GetClaimConfirmations returns the confirmations of a claim, or 0 if it is

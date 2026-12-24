@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/hex"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/btcsuite/btcd/btcec/v2"
@@ -37,7 +38,46 @@ func (b *openingBackend) SendTx(string) (*glightning.TxResult, error) {
 	return &b.result, b.sendErr
 }
 
-func TestBroadcastOpeningTransaction(t *testing.T) {
+func TestConfirmedTxDepth(t *testing.T) {
+	if got, err := confirmedTxDepth(102, 100); err != nil || got != 3 {
+		t.Fatalf("got %d confirmations, err=%v", got, err)
+	}
+	if got, err := confirmedTxDepth(99, 100); err != nil || got != 1 {
+		t.Fatalf("got %d confirmations with a lagging tip, err=%v", got, err)
+	}
+	if maxCount := uint(math.MaxUint32); maxCount < ^uint(0) {
+		if _, err := confirmedTxDepth(maxCount+1, 1); err == nil {
+			t.Fatal("expected a confirmation count error")
+		}
+	}
+}
+
+type openingBroadcastCase struct {
+	name         string
+	backend      openingBackend
+	wantID       string
+	wantSent     int
+	wantRejected bool
+}
+
+func (test *openingBroadcastCase) checkResult(t *testing.T, txID string, err error) {
+	t.Helper()
+	if got, want := txID, test.wantID; got != want {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if (test.wantID == "") != (err != nil) {
+		t.Fatalf("unexpected publication result: %v", err)
+	}
+	if got, want := test.backend.sent, test.wantSent; got != want {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+	if got, want := errors.Is(err, swap.ErrOpeningTxRejected), test.wantRejected; got != want {
+		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func newOpeningFixture(t *testing.T) (*onchain.BitcoinOnChain, *swap.OpeningParams, glightning.TxResult) {
+	t.Helper()
 	key, err := btcec.NewPrivateKey()
 	if err != nil {
 		t.Fatal(err)
@@ -60,8 +100,12 @@ func TestBroadcastOpeningTransaction(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	txHex := hex.EncodeToString(raw.Bytes())
-	sent := glightning.TxResult{TxId: tx.TxHash().String(), SignedTx: txHex}
+	return chain, params, glightning.TxResult{TxId: tx.TxHash().String(), SignedTx: hex.EncodeToString(raw.Bytes())}
+}
+
+func TestBroadcastOpeningTransaction(t *testing.T) {
+	chain, params, sent := newOpeningFixture(t)
+	txHex := sent.SignedTx
 	changedID := glightning.TxResult{TxId: knownOpeningID, SignedTx: txHex}
 	known := []glightning.Transaction{{Hash: "bad", RawTx: "zz"}, {Hash: knownOpeningID, RawTx: txHex}}
 	rpcErr := &jrpc2.RpcError{Code: -1, Message: "not an unreleased txid"}
@@ -89,13 +133,7 @@ func TestBroadcastOpeningTransaction(t *testing.T) {
 		}
 	})
 
-	for _, test := range []struct {
-		name         string
-		backend      openingBackend
-		wantID       string
-		wantSent     int
-		wantRejected bool
-	}{
+	for _, test := range []openingBroadcastCase{
 		{name: "accepted", backend: openingBackend{result: sent}, wantID: sent.TxId, wantSent: 1},
 		{name: "id changed by signing", backend: openingBackend{result: changedID, after: known}, wantID: knownOpeningID, wantSent: 1},
 		{name: "id changed and not listed yet", backend: openingBackend{result: changedID}, wantSent: 1},
@@ -108,18 +146,7 @@ func TestBroadcastOpeningTransaction(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			client := &ClightningClient{bitcoinChain: chain}
 			txID, _, err := client.broadcastOpeningTransaction(&test.backend, params, "txid")
-			if got, want := txID, test.wantID; got != want {
-				t.Fatalf("got %v, want %v", got, want)
-			}
-			if (test.wantID == "") != (err != nil) {
-				t.Fatalf("unexpected publication result: %v", err)
-			}
-			if got, want := test.backend.sent, test.wantSent; got != want {
-				t.Fatalf("got %v, want %v", got, want)
-			}
-			if got, want := errors.Is(err, swap.ErrOpeningTxRejected), test.wantRejected; got != want {
-				t.Fatalf("got %v, want %v", got, want)
-			}
+			test.checkResult(t, txID, err)
 		})
 	}
 }

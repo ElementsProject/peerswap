@@ -58,7 +58,7 @@ func TestOpeningAndClaimRecoveryOnCln(t *testing.T) {
 	checkTxStep(t, err)
 
 	gbitcoinClient := gbitcoin.NewBitcoin(bitcoind.RpcUser, bitcoind.RpcPassword, "")
-	checkTxStep(t, gbitcoinClient.StartUp("http://127.0.0.1", "", uint(bitcoind.RpcPort)))
+	checkTxStep(t, gbitcoinClient.StartUp("http://127.0.0.1", "", testRPCPort(t, bitcoind.RpcPort)))
 	client := clightning.NewWalletForTest(info.Version, lightningd.Rpc, gbitcoinClient,
 		onchain.NewBitcoinOnChain(fixedEstimator{250}, 250, 250, &chaincfg.RegressionNetParams))
 
@@ -153,6 +153,14 @@ func TestOpeningAndClaimRecoveryOnCln(t *testing.T) {
 		confirmations, err := client.GetTxConfirmations(claimID, 0)
 		return err == nil && confirmations == 3
 	}, time.Minute))
+}
+
+func testRPCPort(t *testing.T, port int) uint {
+	t.Helper()
+	if port <= 0 || port > 65535 {
+		t.Fatalf("invalid bitcoind RPC port %d", port)
+	}
+	return uint(port)
 }
 
 func decodeTestTx(t *testing.T, txHex string) *wire.MsgTx {

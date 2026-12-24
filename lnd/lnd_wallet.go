@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 
 	"github.com/btcsuite/btcd/btcutil/psbt"
 	"github.com/btcsuite/btcd/chaincfg/chainhash"
@@ -86,7 +87,11 @@ func (l *Client) CreateOpeningTransaction(swapParams *swap.OpeningParams) (rawTx
 
 // BroadcastOpeningTransaction broadcasts the signed opening transaction. LND
 // treats a transaction that is already in the mempool or confirmed as success.
-func (l *Client) BroadcastOpeningTransaction(_ *swap.OpeningParams, txID, txHex string, startingHeight uint32) (finalTxID, finalTxHex string, err error) {
+func (l *Client) BroadcastOpeningTransaction(
+	_ *swap.OpeningParams,
+	txID, txHex string,
+	startingHeight uint32,
+) (finalTxID, finalTxHex string, err error) {
 	publishErr := l.PublishRawTransaction(txHex)
 	if publishErr == nil {
 		return txID, txHex, nil
@@ -156,6 +161,9 @@ func (l *Client) GetClaimTxHex(claim *swap.ClaimTx) (string, error) {
 // findTransaction returns the wallet transaction with the given id, or nil if
 // the wallet does not know it.
 func (l *Client) findTransaction(txID string, startingHeight uint32) (*lnrpc.Transaction, error) {
+	if startingHeight > math.MaxInt32 {
+		return nil, fmt.Errorf("starting height %d exceeds LND's maximum block height", startingHeight)
+	}
 	res, err := l.lndClient.GetTransactions(l.ctx, &lnrpc.GetTransactionsRequest{
 		StartHeight: int32(startingHeight),
 		EndHeight:   -1, // Include unconfirmed transactions.

@@ -3,6 +3,7 @@ package lnd
 import (
 	"context"
 	"errors"
+	"math"
 	"testing"
 
 	"github.com/elementsproject/peerswap/swap"
@@ -19,7 +20,11 @@ type broadcastWallet struct {
 	err          error
 }
 
-func (w *broadcastWallet) PublishTransaction(context.Context, *walletrpc.Transaction, ...grpc.CallOption) (*walletrpc.PublishResponse, error) {
+func (w *broadcastWallet) PublishTransaction(
+	context.Context,
+	*walletrpc.Transaction,
+	...grpc.CallOption,
+) (*walletrpc.PublishResponse, error) {
 	if w.err != nil {
 		return nil, w.err
 	}
@@ -32,17 +37,37 @@ type broadcastLightning struct {
 	err error
 }
 
-func (l *broadcastLightning) GetTransactions(_ context.Context, req *lnrpc.GetTransactionsRequest, _ ...grpc.CallOption) (*lnrpc.TransactionDetails, error) {
+func (l *broadcastLightning) GetTransactions(
+	_ context.Context,
+	req *lnrpc.GetTransactionsRequest,
+	_ ...grpc.CallOption,
+) (*lnrpc.TransactionDetails, error) {
 	if req.EndHeight != -1 || req.StartHeight != 100 {
 		return nil, errors.New("unexpected range")
 	}
 	return &lnrpc.TransactionDetails{Transactions: l.txs}, l.err
 }
 
+func TestClaimLookupHeight(t *testing.T) {
+	lightning := &broadcastLightning{txs: []*lnrpc.Transaction{{TxHash: "txid", NumConfirmations: 3}}}
+	client := &Client{ctx: context.Background(), lndClient: lightning}
+	if got, err := client.GetTxConfirmations("txid", 100); err != nil || got != 3 {
+		t.Fatalf("got %d confirmations, err=%v", got, err)
+	}
+	// An unrepresentable height must fail before an RPC is attempted.
+	client.lndClient = nil
+	if _, err := client.GetTxConfirmations("txid", math.MaxInt32+1); err == nil {
+		t.Fatal("expected a starting height error")
+	}
+}
+
 func TestBroadcastOpeningTransaction(t *testing.T) {
 	rejected := status.Error(codes.Unknown, "min relay fee not met")
 	tx := func(confirmations int32) []*lnrpc.Transaction {
-		return []*lnrpc.Transaction{{TxHash: "other", NumConfirmations: 9}, {TxHash: "txid", NumConfirmations: confirmations}}
+		return []*lnrpc.Transaction{
+			{TxHash: "other", NumConfirmations: 9},
+			{TxHash: "txid", NumConfirmations: confirmations},
+		}
 	}
 	for _, test := range []struct {
 		name         string
