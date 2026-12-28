@@ -3,7 +3,7 @@
 >
 > PeerSwap does peer-to-peer atomic swaps that rebalance Lightning channels using on-chain bitcoin or LBTC. We have decided to retire PeerSwap and focus on other Lightning infrastructure. Because PeerSwap handles real funds, we are winding it down carefully rather than just letting development stop.
 >
-> If you run PeerSwap, upgrade to v7.0.2, stop starting new swaps, and disable incoming swap requests so your node does not accept new swaps from peers. v7.0.2 fixes the issues in the security advisories published on GitHub (https://github.com/ElementsProject/peerswap/security/advisories). New issues have been reported since, and some of them can put funds at risk. We are putting the limited time we have for PeerSwap into the most serious confirmed ones, and we cannot promise all of them will be fixed.
+> If you run PeerSwap, upgrade to v7.0.2, stop starting new swaps, and disable incoming swap requests so your node does not accept new swaps from peers. v7.0.2 includes the fixes described in the [security advisories](https://github.com/ElementsProject/peerswap/security/advisories) published on December 17, 2026. New issues have been reported since, and some of them can put funds at risk. We are putting the limited time we have for PeerSwap into the most serious confirmed ones, and we cannot promise all of them will be fixed.
 >
 > To disable incoming swap requests:
 >
