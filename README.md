@@ -3,14 +3,16 @@
 >
 > PeerSwap does peer-to-peer atomic swaps that rebalance Lightning channels using on-chain bitcoin or LBTC. We have decided to retire PeerSwap and focus on other Lightning infrastructure. Because PeerSwap handles real funds, we are winding it down carefully rather than just letting development stop.
 >
-> If you run PeerSwap, upgrade to v7.0.2, stop starting new swaps, and disable incoming swap requests so your node does not accept new swaps from peers. v7.0.2 includes the fixes described in the [security advisories](https://github.com/ElementsProject/peerswap/security/advisories) published on December 17, 2026. New issues have been reported since, and some of them can put funds at risk. We are putting the limited time we have for PeerSwap into the most serious confirmed ones, and we cannot promise all of them will be fixed.
+> [PeerSwap v7.0.3](https://github.com/ElementsProject/peerswap/releases/tag/v7.0.3) includes [security fixes](https://github.com/ElementsProject/peerswap/security/advisories) for Core Lightning and LND. Other reported issues may still put funds at risk.
 >
-> To disable incoming swap requests:
+> **Stop initiating swaps.** Disable incoming swap requests with the command for your node.
 >
 > - Core Lightning: `lightning-cli peerswap-allowswaprequests 0`
 > - LND: `pscli allowswaprequests --allow_swaps=false`
 >
-> Let your open swaps finish or refund, and keep your node online until they do. Once you have no open swaps, we recommend you stop running PeerSwap.
+> Keep your node, wallet and chain backend online until all open swaps complete or refund. Once you have no open swaps, we recommend you stop running PeerSwap.
+>
+> If you continue running PeerSwap, follow the [upgrade guide](./docs/upgrade.md) to upgrade to **v7.0.3**. Proceed only when the active swap check succeeds and returns an empty list. After restarting, verify that `allow_new_swaps` is still false.
 >
 > Until April 30, 2027, we will only ship critical bug fixes and security fixes. After that, we will archive the repository. The code will stay public under the MIT license, and anyone who wants to fork it and keep it going is free to.
 >
@@ -105,7 +107,10 @@ To run LWK for L-BTC swaps, see the [LWK setup guide](./docs/setup_lwk.md).
 See the [Usage guide](./docs/usage.md) for instructions on how to use PeerSwap.
 
 ### Upgrading
-See the [Upgrade guide](./docs/upgrade.md) for instructions to safely upgrade your PeerSwap binary.
+
+Follow the [upgrade guide](./docs/upgrade.md) to check for active swaps and back up your PeerSwap data and wallet before upgrading.
+
+**LND operators** must update `peerswapd` and `pscli` together. Starting with v7.0.3, all gRPC and REST calls to `peerswapd` require a [bearer token](./docs/usage.md#rpc-access-lnd), including local calls. Check that your web UI and automation support token authentication before upgrading. The bundled Core Lightning plugin does not require this token.
 
 
 ## Further Information
