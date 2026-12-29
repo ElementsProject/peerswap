@@ -3,6 +3,7 @@ package swap
 import (
 	"context"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"time"
 
@@ -72,8 +73,24 @@ type Validator interface {
 }
 
 type Wallet interface {
+	ClaimTracker
 	SetLabel(txID, address, label string) error
+	// CreateOpeningTransaction funds the opening transaction. Bitcoin wallets
+	// must not broadcast it, so that the swap can be stored first.
 	CreateOpeningTransaction(swapParams *OpeningParams) (unpreparedTxHex, address, txid string, fee uint64, vout uint32, err error)
+	// BroadcastOpeningTransaction broadcasts a transaction returned by
+	// CreateOpeningTransaction and returns its final id and hex. It can be
+	// called repeatedly. It returns ErrOpeningTxRejected only if the node
+	// answered that it did not accept the transaction. After any other error
+	// the transaction may have been broadcast.
+	BroadcastOpeningTransaction(
+		swapParams *OpeningParams,
+		txID, txHex string,
+		startingHeight uint32,
+	) (finalTxID, finalTxHex string, err error)
+	// CreatePreimageSpendingTransaction, CreateCsvSpendingTransaction and
+	// CreateCoopSpendingTransaction sign a claim of the opening output. They do
+	// not broadcast it, so that the swap can store it first.
 	CreatePreimageSpendingTransaction(swapParams *OpeningParams, claimParams *ClaimParams) (txId, txHex, address string, err error)
 	CreateCsvSpendingTransaction(swapParams *OpeningParams, claimParams *ClaimParams) (txId, txHex, address string, error error)
 	CreateCoopSpendingTransaction(swapParams *OpeningParams, claimParams *ClaimParams, takerSigner Signer) (txId, txHex, address string, error error)
@@ -84,6 +101,32 @@ type Wallet interface {
 	GetAsset() string
 	GetNetwork() string
 	GetOnchainBalance() (uint64, error)
+	// PublishRawTransaction broadcasts a signed transaction.
+	PublishRawTransaction(txHex string) error
+}
+
+// ErrOpeningTxRejected means that the node refused the opening transaction and
+// that the wallet does not know it.
+var ErrOpeningTxRejected = errors.New("opening transaction was rejected")
+
+// ClaimTx is a claim and the opening output that it spends.
+type ClaimTx struct {
+	TxID           string
+	OpeningTxID    string
+	OpeningTxHex   string
+	OpeningVout    uint32
+	StartingHeight uint32
+	// Height is the current height of the chain.
+	Height uint32
+}
+
+// ClaimTracker is implemented by wallets that can follow a claim transaction
+// until it is confirmed.
+type ClaimTracker interface {
+	// GetClaimConfirmations returns 0 if the claim is unconfirmed or unknown.
+	GetClaimConfirmations(claim *ClaimTx) (uint32, error)
+	// GetClaimTxHex returns the claim, or "" if it is unknown.
+	GetClaimTxHex(claim *ClaimTx) (string, error)
 }
 
 type OpeningParams struct {

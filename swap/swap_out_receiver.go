@@ -61,10 +61,18 @@ func getSwapOutReceiverStates() States {
 			FailOnrecover: true,
 		},
 		State_SwapOutReceiver_BroadcastOpeningTx: {
-			Action: &CreateAndBroadcastOpeningTransaction{},
+			Action: &CreateOpeningTransaction{},
+			Events: Events{
+				Event_ActionSucceeded: StateSwapOutReceiverPublishOpeningTx,
+				Event_ActionFailed:    State_SendCancel,
+			},
+		},
+		StateSwapOutReceiverPublishOpeningTx: {
+			Action: &PublishOpeningTransaction{},
 			Events: Events{
 				Event_ActionSucceeded: State_SwapOutReceiver_SendTxBroadcastedMessage,
 				Event_ActionFailed:    State_SendCancel,
+				Event_OnTimeout:       StateSwapOutReceiverPublishOpeningTx,
 			},
 		},
 		State_SwapOutReceiver_SendTxBroadcastedMessage: {
@@ -87,7 +95,7 @@ func getSwapOutReceiverStates() States {
 		State_SwapOutReceiver_ClaimSwapCoop: {
 			Action: &StopSendMessageWithRetryWrapperAction{next: &ClaimSwapTransactionCoop{}},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedCoop,
+				Event_ActionSucceeded: StateAwaitCoopConfirmation,
 				Event_ActionFailed:    State_WaitCsv,
 			},
 		},
@@ -101,8 +109,8 @@ func getSwapOutReceiverStates() States {
 		State_SwapOutReceiver_ClaimSwapCsv: {
 			Action: &StopSendMessageWithRetryWrapperAction{next: &ClaimSwapTransactionWithCsv{}},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedCsv,
-				Event_OnRetry:         State_SwapOutReceiver_ClaimSwapCsv,
+				Event_ActionSucceeded: StateAwaitCsvConfirmation,
+				Event_OnTimeout:       State_SwapOutReceiver_ClaimSwapCsv,
 			},
 		},
 		State_SendCancel: {
@@ -115,12 +123,14 @@ func getSwapOutReceiverStates() States {
 		State_SwapCanceled: {
 			Action: &CancelAction{},
 		},
+		StateAwaitCsvConfirmation: awaitClaimConfirmation(StateAwaitCsvConfirmation, State_ClaimedCsv),
 		State_ClaimedCsv: {
 			Action: &AddSuspiciousPeerAction{next: &NoOpDoneAction{}},
 		},
 		State_ClaimedPreimage: {
 			Action: &NoOpDoneAction{},
 		},
+		StateAwaitCoopConfirmation: awaitClaimConfirmation(StateAwaitCoopConfirmation, State_ClaimedCoop),
 		State_ClaimedCoop: {
 			Action: &NoOpDoneAction{},
 		},

@@ -9,6 +9,7 @@ import (
 	log2 "log"
 	"math"
 	"os"
+	"sync"
 	"time"
 
 	"github.com/btcsuite/btcd/chaincfg"
@@ -81,6 +82,9 @@ type ClightningClient struct {
 	gbitcoin       *gbitcoin.Bitcoin
 	bitcoinChain   *onchain.BitcoinOnChain
 	bitcoinNetwork *chaincfg.Params
+
+	// Prepared IDs accepted by txsend but not yet visible to listtransactions.
+	unlistedOpenings sync.Map
 
 	msgHandlers     []func(peerId string, messageType string, payload []byte) error
 	paymenthandlers []func(swapId string, invoiceType swap.InvoiceType)

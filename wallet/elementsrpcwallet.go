@@ -39,6 +39,10 @@ type RpcClient interface {
 	Ping() (bool, error)
 	GetNetworkInfo() (*gelements.NetworkInfo, error)
 	DecodeRawTx(txstring string) (*gelements.Tx, error)
+	GetTxOut(txid string, vout uint32) (*gelements.TxOutResp, error)
+	GetRawtransaction(txID string) (string, error)
+	GetBlockHash(height uint32) (string, error)
+	GetRawtransactionWithBlockHash(txID, blockHash string) (string, error)
 }
 
 // ElementsRpcWallet uses the elementsd rpc wallet
@@ -190,6 +194,72 @@ func (r *ElementsRpcWallet) SendRawTx(txHex string) (string, error) {
 	}
 	return raw, err
 }
+
+// GetClaimConfirmations returns the confirmations of the claim paying to
+// output 0, or 0 if its inclusion in the chain cannot be established.
+func (r *ElementsRpcWallet) GetClaimConfirmations(claim *swap.ClaimTx) (uint32, error) {
+	out, err := r.rpcClient.GetTxOut(claim.TxID, 0)
+	if err != nil {
+		return 0, err
+	}
+	if out != nil {
+		return out.Confirmations, nil
+	}
+	opening, err := r.rpcClient.GetTxOut(claim.OpeningTxID, claim.OpeningVout)
+	if err != nil || opening != nil {
+		// The claim is unknown and the output can still be claimed.
+		return 0, err
+	}
+	// Both outputs are absent. A different transaction may have spent the
+	// opening, so only count confirmations for the exact claim. An explicit
+	// block hash lets elementsd look it up without a transaction index.
+	return r.findClaimInBlocks(claim)
+}
+
+// Limit the work per poll even for old swaps with no recorded start height.
+const claimScanBlocks = 144
+
+func (r *ElementsRpcWallet) findClaimInBlocks(claim *swap.ClaimTx) (uint32, error) {
+	if claim.Height < claim.StartingHeight {
+		return 0, nil
+	}
+	for offset := uint32(0); offset < claimScanBlocks && offset <= claim.Height-claim.StartingHeight; offset++ {
+		hash, err := r.rpcClient.GetBlockHash(claim.Height - offset)
+		if err != nil {
+			return 0, err
+		}
+		if hash == "" {
+			return 0, errors.New("empty block hash while looking up claim")
+		}
+		raw, err := r.rpcClient.GetRawtransactionWithBlockHash(claim.TxID, hash)
+		var rpcErr *jrpc2.RpcError
+		if errors.As(err, &rpcErr) && rpcErr.Code == rpcInvalidAddressOrKey {
+			continue
+		}
+		if err != nil {
+			return 0, err
+		}
+		if raw != "" {
+			return offset + 1, nil
+		}
+	}
+	return 0, nil
+}
+
+// GetRawTransaction returns a transaction from the mempool or the transaction
+// index, or "" if elementsd does not know it.
+func (r *ElementsRpcWallet) GetRawTransaction(txID string) (string, error) {
+	txHex, err := r.rpcClient.GetRawtransaction(txID)
+	var rpcErr *jrpc2.RpcError
+	if errors.As(err, &rpcErr) && rpcErr.Code == rpcInvalidAddressOrKey {
+		return "", nil
+	}
+	return txHex, err
+}
+
+// rpcInvalidAddressOrKey is the error code of elementsd for an unknown
+// transaction.
+const rpcInvalidAddressOrKey = -5
 
 const (
 	// minFeeRateBTCPerKb defines the minimum fee rate in BTC/kB.

@@ -111,10 +111,10 @@ func TestBitcoinTimeoutCannotRefundPaidSwap(t *testing.T) {
 	fsm.SwapId, fsm.Data = data.GetId(), data
 	fsm.Current = State_SwapOutSender_ClaimSwap
 	done, err := fsm.SendEvent(Event_OnTimeout, nil)
-	if !errors.Is(err, ErrEventRejected) {
-		t.Fatalf("expected rejected timeout, got %v", err)
-	}
-	assertEqual(t, false, done)
+	// The timeout only repeats the claim.
+	assertNoError(t, err)
+	assertEqual(t, true, done)
+	assertEqual(t, State_ClaimedPreimage, fsm.Current)
 	assertEqual(t, 0, len(data.NextMessage))
 }
 

@@ -96,10 +96,11 @@ func getSwapInReceiverStates() States {
 		State_SwapInReceiver_ClaimSwap: {
 			Action: &ClaimSwapTransactionWithPreimageAction{},
 			Events: Events{
-				Event_ActionSucceeded: State_ClaimedPreimage,
-				Event_OnRetry:         State_SwapInReceiver_ClaimSwap,
+				Event_ActionSucceeded: StateAwaitPreimageConfirmation,
+				Event_OnTimeout:       State_SwapInReceiver_ClaimSwap,
 			},
 		},
+		StateAwaitPreimageConfirmation: awaitClaimConfirmation(StateAwaitPreimageConfirmation, State_ClaimedPreimage),
 		State_ClaimedPreimage: {
 			Action: &NoOpDoneAction{},
 		},

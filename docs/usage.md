@@ -30,6 +30,32 @@ LND:
 
 `pscli help`
 
+### RPC access (LND)
+
+On first start, `peerswapd` generates a random bearer token in
+`<datadir>/auth.token`. Anyone with this token can control swaps and the
+configured Liquid wallet. Keep the file private (mode `0600` on Unix).
+
+`pscli` reads the token from the default data directory automatically.
+On Linux this is `~/.peerswap`. On macOS it is
+`~/Library/Application Support/Peerswap`. If you use a custom data directory,
+set `PEERSWAP_TOKENFILE` or pass `--tokenfile` before the command.
+The flag takes precedence.
+
+```bash
+pscli --tokenfile=/path/to/auth.token listactiveswaps
+```
+
+REST clients must set the HTTP header `Authorization: Bearer <token>`.
+gRPC clients must send `Bearer <token>` in the `authorization` metadata.
+Read the token from the file without the trailing newline. Avoid putting its
+value in command-line arguments or logs.
+
+Keep both listeners on loopback. The built-in transports are unencrypted.
+Use an encrypted tunnel or a TLS proxy for remote access.
+
+To rotate the token, stop `peerswapd`, remove `auth.token` and restart
+`peerswapd`. Update any clients that keep a separate copy of the token.
 
 ## Liquid Usage
 

@@ -115,8 +115,18 @@ type SwapData struct {
 	OpeningTxHex        string    `json:"opening_tx_hex"`
 	StartingBlockHeight uint32    `json:"opening_block_height"`
 	ClaimTxId           string    `json:"claim_tx_id"`
-	ClaimPaymentHash    string    `json:"claim_payment_hash"`
-	ClaimPreimage       string    `json:"claim_preimage"`
+	OpeningAddress      string    `json:"opening_address,omitempty"`
+	// Old records with an opening transaction were already broadcast.
+	OpeningTxPending bool `json:"opening_tx_pending,omitempty"`
+	// These bytes must be durable before a wallet publishes the claim.
+	ClaimTxHex       string `json:"claim_tx_hex,omitempty"`
+	ClaimAddress     string `json:"claim_address,omitempty"`
+	ClaimStartHeight uint32 `json:"claim_start_height,omitempty"`
+	// A successful send can precede the first available block height.
+	claimBroadcast     bool
+	lastClaimBroadcast uint32
+	ClaimPaymentHash   string `json:"claim_payment_hash"`
+	ClaimPreimage      string `json:"claim_preimage"`
 
 	// On the paying side, this marks an anchor recorded before the taker key
 	// was disclosed. Old Bitcoin records without it may only recover payments.
@@ -387,6 +397,15 @@ func (s *SwapData) GetOpeningTxId() string {
 		return s.OpeningTxBroadcasted.TxId
 	}
 	return ""
+}
+
+// GetOpeningVout returns the output of the opening transaction that the swap
+// spends.
+func (s *SwapData) GetOpeningVout() uint32 {
+	if s.OpeningTxBroadcasted != nil {
+		return s.OpeningTxBroadcasted.ScriptOut
+	}
+	return 0
 }
 
 func (s *SwapData) GetCancelMessage() string {

@@ -528,6 +528,26 @@ func (d *dummyChain) CreateOpeningTransaction(swapParams *OpeningParams) (unprep
 	return "txhex", "address", getRandom32ByteHexString(), 0, 0, nil
 }
 
+func (d *dummyChain) GetClaimConfirmations(*ClaimTx) (uint32, error) {
+	return bitcoinClaimDepth, nil
+}
+
+func (d *dummyChain) GetClaimTxHex(*ClaimTx) (string, error) {
+	return "", nil
+}
+
+func (d *dummyChain) PublishRawTransaction(string) error {
+	return nil
+}
+
+func (d *dummyChain) BroadcastOpeningTransaction(
+	_ *OpeningParams,
+	txID, txHex string,
+	_ uint32,
+) (string, string, error) {
+	return txID, txHex, nil
+}
+
 func (d *dummyChain) AddCsvCallback(f func(swapId string) error) {
 	d.csvPassedFunc = f
 }

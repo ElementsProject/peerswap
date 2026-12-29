@@ -9,33 +9,58 @@ To check for active swaps run:
  - lnd: `pscli listactiveswaps`
  - cln: `lightning-cli peerswap-listactiveswaps`
 
-If no swaps are returned you can safely upgrade peerswap.
+Proceed only if the command succeeds and the list is empty.
 
-### Restarting LND peerswapd
- - lnd: `pscli stop; /PATH/TO/peerswapd`
+### RPC token (LND only)
+
+All gRPC and REST calls now require a token, including local requests.
+Before upgrading, check that your web UI and any other clients support
+[bearer tokens](usage.md#rpc-access-lnd). An old `pscli` cannot list
+swaps or stop the new daemon.
+
+1. Run `pscli stop` with the old CLI before replacing either binary.
+2. Update both `peerswapd` and `pscli`. Start the new daemon with the
+   existing data directory so it can create `auth.token`.
+3. Run `pscli listactiveswaps` with the new CLI. It reads the token
+   automatically when both programs use the same default data directory.
+   For a custom location, set `PEERSWAP_TOKENFILE` to the token file path.
+
+### Pending transactions
+
+Keep the wallet and chain backend online while a local claim or refund
+is awaiting confirmation. These swaps remain in the active list until
+the transaction has three Bitcoin confirmations or two Liquid confirmations.
+After a restart, PeerSwap reuses the saved transaction. It does not raise
+the fee or sign a replacement automatically.
+
+Some older records contain only the claim transaction ID. If the claim
+stays pending, check that ID in the wallet and verify that the chain
+backend is synced. PeerSwap needs the original signed transaction to
+rebroadcast it. Keep the wallet and database intact while investigating.
+
+An opening with an uncertain broadcast result stays pending. If the
+wallet cannot resolve it, inspect the wallet and node logs before taking
+further action. Keep the database and wallet backups. Do not downgrade
+while any swap is pending. Older versions cannot resume the new states.
 
 ### Restarting CLN peerswap
  - cln: `lightning-cli plugin stop peerswap; lightning-cli plugin start /PATH/TO/peerswap`
 
-#### Temporarily disable new incoming swap requests
+#### Keep incoming swap requests disabled
 
-If you want to upgrade PeerSwap but are currently waiting for active swaps to complete you may want to temporarily disable acceptance of new incoming swap requests.
+Disable incoming requests while waiting for active swaps to complete.
 
  - lnd: `pscli allowswaprequests --allow_swaps=false`
  - cln: `lightning-cli peerswap-allowswaprequests 0`
 
-To enable swaps again run: 
-
- - lnd: `pscli allowswaprequests --allow_swaps=false`
- - cln: `lightning-cli peerswap-allowswaprequests 1`
-
-To display the current setting run:
+After restarting, verify that `allow_new_swaps` is still false.
 
  - lnd: `pscli reloadpolicy`
  - cln: `lightning-cli peerswap-reloadpolicy`
 
-Note: `allowswaprequests` will be enabled every time you start or restart PeerSwap.
-
 #### Upgrade failures
 
-PeerSwap has a safety feature where it will not upgrade the database format if it sees active swaps. If you have active swaps running and try to upgrade, peerswap will not start up. You should see an error message in your logs. This allows you to downgrade PeerSwap to the older version in order to complete previous swaps.
+If active swaps block a database format upgrade, PeerSwap stops before
+changing the format. In that case, finish the swaps with the previous
+version. Once the new version has started processing swaps, older
+versions cannot resume the new pending states.
