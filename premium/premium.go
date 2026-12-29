@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
+	"math/big"
 
 	"go.etcd.io/bbolt"
 )
@@ -115,7 +117,20 @@ func (p *PPM) Value() int64 {
 
 // Compute calculates the premium in satoshis for a given amount in satoshis.
 func (p *PPM) Compute(amtSat uint64) (sat int64) {
-	return int64(amtSat) * p.ppmValue / premiumRateParts
+	// The product can exceed int64 even when the premium fits. Round
+	// towards zero as before. Keep unrepresentable rates at the matching
+	// signed limit so they cannot wrap into a valid premium.
+	var value big.Int
+	value.SetUint64(amtSat)
+	value.Mul(&value, big.NewInt(p.ppmValue))
+	value.Quo(&value, big.NewInt(premiumRateParts))
+	if value.IsInt64() {
+		return value.Int64()
+	}
+	if value.Sign() < 0 {
+		return math.MinInt64
+	}
+	return math.MaxInt64
 }
 
 // Premium rate operations

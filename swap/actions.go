@@ -179,6 +179,9 @@ func (s *SwapInReceiverInitAction) Execute(services *SwapServices, swap *SwapDat
 			return swap.HandleError(err)
 		}
 	}
+	if amountWithPremium(swap.GetAmount(), premiumValue) == 0 {
+		return swap.HandleError(errSwapPremium)
+	}
 	agreementMessage := &SwapInAgreementMessage{
 		ProtocolVersion: PEERSWAP_PROTOCOL_VERSION,
 		SwapId:          swap.GetId(),
@@ -244,20 +247,27 @@ type CheckPremiumAmount struct {
 }
 
 func (v *CheckPremiumAmount) Execute(services *SwapServices, swap *SwapData) EventType {
-	if swap.SwapInAgreement != nil {
+	// Recovery can resume here without validating a new message.
+	if swap.SwapInAgreement != nil && swap.SwapInRequest != nil {
+		if swap.GetOpeningTXAmount() == 0 {
+			return swap.HandleError(errSwapPremium)
+		}
 		if swap.SwapInAgreement.Premium > swap.SwapInRequest.PremiumLimit {
 			return swap.HandleError(fmt.Errorf("premium amt too high: %d, limit : %d",
 				swap.SwapInAgreement.Premium, swap.SwapInRequest.PremiumLimit))
 		}
 		return v.next.Execute(services, swap)
-	} else if swap.SwapOutAgreement != nil {
+	} else if swap.SwapOutAgreement != nil && swap.SwapOutRequest != nil {
+		if swap.GetClaimAmount() == 0 {
+			return swap.HandleError(errSwapPremium)
+		}
 		if swap.SwapOutAgreement.Premium > swap.SwapOutRequest.PremiumLimit {
 			return swap.HandleError(fmt.Errorf("premium amt too high: %d, limit : %d",
 				swap.SwapOutAgreement.Premium, swap.SwapOutRequest.PremiumLimit))
 		}
 		return v.next.Execute(services, swap)
 	}
-	return swap.HandleError(fmt.Errorf("unexpected swap data: %v", swap))
+	return swap.HandleError(errors.New("missing matching swap request or agreement"))
 }
 
 type CreateAndBroadcastOpeningTransaction struct{}
@@ -270,6 +280,9 @@ func (c *CreateAndBroadcastOpeningTransaction) Execute(services *SwapServices, s
 
 	if swap.OpeningTxBroadcasted != nil {
 		return Event_ActionSucceeded
+	}
+	if !validSwapAmount(swap.GetClaimAmount()) || !validSwapAmount(swap.GetOpeningTXAmount()) {
+		return swap.HandleError(errSwapAmount)
 	}
 
 	// Generate Preimage
@@ -498,6 +511,9 @@ func (c *CreateSwapOutFromRequestAction) Execute(services *SwapServices, swap *S
 		}
 	}
 
+	if amountWithPremium(swap.GetAmount(), premiumValue) == 0 {
+		return swap.HandleError(errSwapPremium)
+	}
 	message := &SwapOutAgreementMessage{
 		ProtocolVersion: PEERSWAP_PROTOCOL_VERSION,
 		SwapId:          swap.GetId(),
@@ -772,6 +788,9 @@ func (r *PayFeeInvoiceAction) Execute(services *SwapServices, swap *SwapData) Ev
 type AwaitTxConfirmationAction struct{}
 
 func validateClaimInvoice(paymentAmountMsat uint64, finalCLTVDelta int64, claimAmountSat uint64, policy timelockPolicy) error {
+	if !validSwapAmount(claimAmountSat) {
+		return errSwapAmount
+	}
 	if finalCLTVDelta < 0 || uint64(finalCLTVDelta) > policy.InvoiceFinalCLTV {
 		return fmt.Errorf(
 			"unsafe invoice cltv: %d, maximum: %d",

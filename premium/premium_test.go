@@ -2,6 +2,7 @@ package premium_test
 
 import (
 	"context"
+	"math"
 	"os"
 	"path"
 	"testing"
@@ -138,10 +139,14 @@ func Test_Setting_Compute(t *testing.T) {
 		amtSat    uint64
 		expected  int64
 	}{
-		"BTC SwapIn":   {testPeer, premium.BTC, premium.SwapIn, testPPM1, 1000000, 1000},
-		"BTC SwapOut":  {testPeer, premium.BTC, premium.SwapOut, testPPM2, 1000000, 2000},
-		"LBTC SwapIn":  {testPeer, premium.LBTC, premium.SwapIn, testPPM3, 1000000, 1500},
-		"LBTC SwapOut": {testPeer, premium.LBTC, premium.SwapOut, testPPM4, 1000000, 2500},
+		"BTC SwapIn":     {testPeer, premium.BTC, premium.SwapIn, testPPM1, 1000000, 1000},
+		"BTC SwapOut":    {testPeer, premium.BTC, premium.SwapOut, testPPM2, 1000000, 2000},
+		"large amount":   {testPeer, premium.BTC, premium.SwapOut, 10000, 2_000_000_000_000_000, 20_000_000_000_000},
+		"large discount": {testPeer, premium.BTC, premium.SwapIn, -10000, 2_000_000_000_000_000, -20_000_000_000_000},
+		"upper limit":    {testPeer, premium.BTC, premium.SwapOut, math.MaxInt64, 2_000_000, math.MaxInt64},
+		"lower limit":    {testPeer, premium.BTC, premium.SwapIn, math.MinInt64, 2_000_000, math.MinInt64},
+		"LBTC SwapIn":    {testPeer, premium.LBTC, premium.SwapIn, testPPM3, 1000000, 1500},
+		"LBTC SwapOut":   {testPeer, premium.LBTC, premium.SwapOut, testPPM4, 1000000, 2500},
 	}
 
 	for name, tt := range tests {

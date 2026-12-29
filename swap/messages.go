@@ -175,6 +175,9 @@ type SwapInAgreementMessage struct {
 }
 
 func (s SwapInAgreementMessage) Validate(swap *SwapData) error {
+	if swap.SwapInRequest == nil || amountWithPremium(swap.SwapInRequest.Amount, s.Premium) == 0 {
+		return errSwapPremium
+	}
 	err := validateHexString("pubkey", s.Pubkey, 33)
 	if err != nil {
 		return err
@@ -273,6 +276,9 @@ type SwapOutAgreementMessage struct {
 }
 
 func (s SwapOutAgreementMessage) Validate(swap *SwapData) error {
+	if swap.SwapOutRequest == nil || amountWithPremium(swap.SwapOutRequest.Amount, s.Premium) == 0 {
+		return errSwapPremium
+	}
 	err := validateHexString("pubkey", s.Pubkey, 33)
 	if err != nil {
 		return err

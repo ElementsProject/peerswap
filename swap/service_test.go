@@ -312,12 +312,12 @@ func TestMessageFromUnexpectedPeer(t *testing.T) {
 		{name: "cancel message", message: &CancelMessage{SwapId: aliceSwap.SwapId}, assertError: true},
 		{
 			name:        "swap in request message",
-			message:     &SwapInRequestMessage{SwapId: NewSwapId(), Network: suspensionBitcoinNetwork},
+			message:     &SwapInRequestMessage{SwapId: NewSwapId(), Network: suspensionBitcoinNetwork, Amount: amount},
 			assertError: false,
 		},
 		{
 			name:        "swap out request message",
-			message:     &SwapOutRequestMessage{SwapId: NewSwapId(), Network: suspensionBitcoinNetwork},
+			message:     &SwapOutRequestMessage{SwapId: NewSwapId(), Network: suspensionBitcoinNetwork, Amount: amount},
 			assertError: false,
 		},
 	}

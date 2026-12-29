@@ -214,14 +214,20 @@ func (s *SwapData) GetClaimAmount() uint64 {
 		return s.SwapInRequest.Amount
 	}
 	if s.SwapOutRequest != nil {
-		return uint64(int64(s.SwapOutRequest.Amount) + s.SwapOutAgreement.Premium)
+		if s.SwapOutAgreement == nil {
+			return 0
+		}
+		return amountWithPremium(s.SwapOutRequest.Amount, s.SwapOutAgreement.Premium)
 	}
 	return 0
 }
 
 func (s *SwapData) GetOpeningTXAmount() uint64 {
 	if s.SwapInRequest != nil {
-		return uint64(int64(s.SwapInRequest.Amount) + s.SwapInAgreement.Premium)
+		if s.SwapInAgreement == nil {
+			return 0
+		}
+		return amountWithPremium(s.SwapInRequest.Amount, s.SwapInAgreement.Premium)
 	}
 	if s.SwapOutRequest != nil {
 		return s.SwapOutRequest.Amount
