@@ -290,13 +290,10 @@ func TestMessageFromUnexpectedPeer(t *testing.T) {
 	aliceReceivedMsg = <-aliceMsgChan
 	assert.Equal(t, messages.MESSAGETYPE_OPENINGTXBROADCASTED, aliceReceivedMsg)
 
-	// Setup done.
-	// Sending messages from unexpected peer.
-	charlieMessenger := &ConnectedMessenger{
-		thisPeerId:      "charlie",
-		other:           aliceSwapService.swapServices.messenger.(*ConnectedMessenger),
-		msgReceivedChan: make(chan messages.MessageType),
-	}
+	// Check each result directly so a concurrent opening retransmission
+	// cannot supply the response to a message from Charlie.
+	onMessage := aliceSwapService.swapServices.messenger.(*ConnectedMessenger).OnMessage
+	const charlie = "charlie"
 
 	type test struct {
 		name        string
@@ -324,22 +321,14 @@ func TestMessageFromUnexpectedPeer(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			// Reset error for clean test.
-			aliceMessenger := aliceSwap.swapServices.messenger.(*ConnectedMessenger)
-			aliceMessenger.lastErr = nil
-			require.NoError(t, aliceMessenger.lastErr)
-
 			msgBytes, msgType, err := MarshalPeerswapMessage(tc.message)
 			require.NoError(t, err)
 
-			charlieMessenger.SendMessage("alice", msgBytes, msgType)
-			<-aliceMsgChan
-
+			err = onMessage(charlie, messages.MessageTypeToHexString(messages.MessageType(msgType)), msgBytes)
 			if tc.assertError {
-				require.Error(t, aliceMessenger.lastErr)
-				assert.Equal(t, ErrReceivedMessageFromUnexpectedPeer(charlieMessenger.thisPeerId, aliceSwap.SwapId).Error(), aliceSwapService.swapServices.messenger.(*ConnectedMessenger).lastErr.Error())
+				require.EqualError(t, err, ErrReceivedMessageFromUnexpectedPeer(charlie, aliceSwap.SwapId).Error())
 			} else {
-				require.NoError(t, aliceMessenger.lastErr)
+				require.NoError(t, err)
 			}
 		})
 	}
@@ -452,12 +441,10 @@ func getTestSetup(t *testing.T, name string) *SwapService {
 }
 
 type ConnectedMessenger struct {
-	sync.Mutex
 	thisPeerId      string
 	OnMessage       func(peerId string, msgType string, msgBytes []byte) error
 	other           *ConnectedMessenger
 	msgReceivedChan chan messages.MessageType
-	lastErr         error
 }
 
 func (c *ConnectedMessenger) SendMessage(peerId string, msg []byte, msgType int) error {
@@ -467,9 +454,6 @@ func (c *ConnectedMessenger) SendMessage(peerId string, msg []byte, msgType int)
 		err := c.other.OnMessage(c.thisPeerId, msgString, msg)
 		if err != nil {
 			log.Printf("error on message send %v", err)
-			c.other.Lock()
-			c.other.lastErr = err
-			c.other.Unlock()
 		}
 		if c.other.msgReceivedChan != nil {
 			c.other.msgReceivedChan <- messages.MessageType(msgType)

@@ -22,6 +22,7 @@ const (
 var (
 	AllowedAssets       = []string{"btc", "lbtc"}
 	ErrSwapDoesNotExist = errors.New("swap does not exist")
+	errMissingSwapID    = errors.New("missing swap ID in peer message")
 )
 
 type ErrMinimumSwapSize uint64
@@ -219,17 +220,17 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 		return err
 	}
-	msgBytes := []byte(payload)
 	switch msgType {
 	default:
 		// Do nothing here, as it will spam the cln log.
 		return nil
 	case messages.MESSAGETYPE_SWAPOUTREQUEST:
-		// s.logMsg(peerId, msgTypeString, payload)
 		var msg *SwapOutRequestMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		err = s.OnSwapOutRequestReceived(msg.SwapId, peerId, msg)
@@ -238,9 +239,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_SWAPOUTAGREEMENT:
 		var msg *SwapOutAgreementMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		// Check if sender is expected swap partner peer.
@@ -258,9 +261,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_OPENINGTXBROADCASTED:
 		var msg *OpeningTxBroadcastedMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		// Check if sender is expected swap partner peer.
@@ -278,9 +283,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_CANCELED:
 		var msg *CancelMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		// Check if sender is expected swap partner peer.
@@ -298,9 +305,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_SWAPINREQUEST:
 		var msg *SwapInRequestMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		err = s.OnSwapInRequestReceived(msg.SwapId, peerId, msg)
@@ -309,9 +318,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_SWAPINAGREEMENT:
 		var msg *SwapInAgreementMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		// Check if sender is expected swap partner peer.
@@ -329,9 +340,11 @@ func (s *SwapService) OnMessageReceived(peerId string, msgTypeString string, pay
 		}
 	case messages.MESSAGETYPE_COOPCLOSE:
 		var msg *CoopCloseMessage
-		err := json.Unmarshal(msgBytes, &msg)
-		if err != nil {
+		if err := json.Unmarshal(payload, &msg); err != nil {
 			return err
+		}
+		if msg == nil || msg.SwapId == nil {
+			return errMissingSwapID
 		}
 		s.logMsg(msg.SwapId.String(), peerId, msgTypeString, payload)
 		// Check if sender is expected swap partner peer.
