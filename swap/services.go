@@ -52,6 +52,7 @@ type LightningClient interface {
 	RecoverClaimPayment(payreq string) (preimage string, err error)
 	CanSpend(amountMsat uint64) error
 	Implementation() string
+	HasChannel(peerID, scid string) (bool, error)
 	SpendableMsat(scid string) (uint64, error)
 	ReceivableMsat(scid string) (uint64, error)
 	ProbePayment(scid string, amountMsat uint64) (bool, string, error)

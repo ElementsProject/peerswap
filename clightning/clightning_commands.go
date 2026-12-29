@@ -761,12 +761,13 @@ func (c GetRequestedSwaps) Call() (jrpc2.Result, error) {
 }
 
 func (c GetRequestedSwaps) Description() string {
-	return "Returns unhandled swaps requested by peer nodes."
+	return "Summarizes recorded rejections of incoming swap requests by peer."
 }
 
 func (c GetRequestedSwaps) LongDescription() string {
-	return `This command can give you insight of swaps requested by peer nodes that could not have
-		been performed because either the peer is not in the allowlist or the asset is not set.`
+	return "Shows counts and total amounts by peer, swap direction and asset. " +
+		"PeerSwap does not record requests that fail initial checks, including the allowlist check. " +
+		"Previously saved entries remain visible."
 }
 
 func (c *GetRequestedSwaps) Get(client *ClightningClient) jrpc2.ServerMethod {

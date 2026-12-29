@@ -591,6 +591,33 @@ func (s *SwapService) estimateMaximumSwapAmountSat(chain string) (uint64, error)
 	return 0, errors.New("invalid chain")
 }
 
+// Only authorize new requests. A recovered swap must be able to finish even
+// when the admission policy or the set of connected channels has changed.
+func (s *SwapService) authorizeRequest(peerID string, request EventContext) bool {
+	data := &SwapData{PeerNodeId: peerID}
+	if peerID == "" || request.Validate(data) != nil || request.ApplyToSwapData(data) != nil {
+		return false
+	}
+	// Do not persist rejection history for requests without a verified channel.
+	if s.swapServices.checkRequestPolicy(data) != nil {
+		return false
+	}
+	// Use the transport peer, not the on-chain key in the swap message.
+	ok, err := s.swapServices.lightning.HasChannel(peerID, data.GetScid())
+	return err == nil && ok
+}
+
+// Keep balances, routing errors and channel ownership out of peer responses.
+func (s *SwapService) declineRequest(id *SwapId, peerID string) error {
+	payload, kind, err := MarshalPeerswapMessage(&CancelMessage{
+		SwapId: id, Message: "swap request declined",
+	})
+	if err != nil {
+		return err
+	}
+	return s.swapServices.messenger.SendMessage(peerID, payload, kind)
+}
+
 // OnSwapInRequestReceived creates a new swap-in process and sends the event to the swap statemachine
 func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, message *SwapInRequestMessage) error {
 	if err := s.reserveRequest(swapId, peerId); err != nil {
@@ -599,6 +626,9 @@ func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, mes
 	defer s.releaseRequest(swapId.String())
 	if message.Network == "" || message.Asset != "" {
 		return s.rejectNewLiquidSwap(swapId, peerId)
+	}
+	if !s.authorizeRequest(peerId, message) {
+		return s.declineRequest(swapId, peerId)
 	}
 	var (
 		premiumValue int64
@@ -634,61 +664,17 @@ func (s *SwapService) OnSwapInRequestReceived(swapId *SwapId, peerId string, mes
 		return err
 	}
 
-	err = s.swapServices.lightning.CanSpend(message.Amount * 1000)
-	if err != nil {
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
+	amountMsat := message.Amount * 1000
+	if err := s.swapServices.lightning.CanSpend(amountMsat); err != nil {
+		return s.declineRequest(swapId, peerId)
 	}
-
-	sp, err := s.swapServices.lightning.SpendableMsat(message.Scid)
-	if err != nil {
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
+	spendable, err := s.swapServices.lightning.SpendableMsat(message.Scid)
+	if err != nil || spendable < amountMsat {
+		return s.declineRequest(swapId, peerId)
 	}
-
-	if sp < message.Amount*1000 {
-		err = fmt.Errorf("exceeding spendable amount_msat: %d", sp)
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
-	}
-
-	success, failureReason, err := s.swapServices.lightning.ProbePayment(message.Scid, message.Amount*1000)
-	if err != nil {
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
-	}
-	if !success {
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: "The prepayment probe was unsuccessful." + failureReason,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
+	success, _, err := s.swapServices.lightning.ProbePayment(message.Scid, amountMsat)
+	if err != nil || !success {
+		return s.declineRequest(swapId, peerId)
 	}
 
 	swap := newSwapInReceiverFSM(swapId, s.swapServices, peerId)
@@ -703,6 +689,9 @@ func (s *SwapService) OnSwapOutRequestReceived(swapId *SwapId, peerId string, me
 	defer s.releaseRequest(swapId.String())
 	if message.Network == "" || message.Asset != "" {
 		return s.rejectNewLiquidSwap(swapId, peerId)
+	}
+	if !s.authorizeRequest(peerId, message) {
+		return s.declineRequest(swapId, peerId)
 	}
 	var (
 		premiumValue int64
@@ -736,28 +725,9 @@ func (s *SwapService) OnSwapOutRequestReceived(swapId *SwapId, peerId string, me
 		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
 		return err
 	}
-	rs, err := s.swapServices.lightning.ReceivableMsat(message.Scid)
-	if err != nil {
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
-	}
-
-	if rs < message.Amount*1000 {
-		err = fmt.Errorf("exceeding receivable amount_msat: %d", rs)
-		msg := fmt.Sprintf("from the %s peer: %s", s.swapServices.lightning.Implementation(), err.Error())
-		// We want to tell our peer why we can not do this swap.
-		msgBytes, msgType, err := MarshalPeerswapMessage(&CancelMessage{
-			SwapId:  swapId,
-			Message: msg,
-		})
-		s.swapServices.messenger.SendMessage(peerId, msgBytes, msgType)
-		return err
+	receivable, err := s.swapServices.lightning.ReceivableMsat(message.Scid)
+	if err != nil || receivable < message.Amount*1000 {
+		return s.declineRequest(swapId, peerId)
 	}
 
 	swap := newSwapOutReceiverFSM(swapId, s.swapServices, peerId)

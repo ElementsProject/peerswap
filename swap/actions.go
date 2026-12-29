@@ -23,115 +23,66 @@ type CheckRequestWrapperAction struct {
 	next Action
 }
 
-func (a CheckRequestWrapperAction) Execute(services *SwapServices, swap *SwapData) EventType {
+// checkRequestPolicy is shared by admission and the state machine, which
+// rechecks the current policy before committing to a swap.
+func (services *SwapServices) checkRequestPolicy(swap *SwapData) error {
 	if !services.policy.NewSwapsAllowed() {
-		swap.LastErr = errors.New("swaps are disabled")
-		swap.CancelMessage = "swaps are disabled"
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
+		return errors.New("swaps are disabled")
 	}
-
-	if swap.GetChain() == l_btc_chain && !services.liquidEnabled {
-		swap.LastErr = errors.New("lbtc swaps are not supported")
-		swap.CancelMessage = "lbtc swaps are not supported"
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
-	}
-
-	if swap.GetChain() == btc_chain && !services.bitcoinEnabled {
-		swap.LastErr = errors.New("btc swaps are not supported")
-		swap.CancelMessage = "btc swaps are not supported"
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
-	}
-
 	if swap.GetProtocolVersion() != PEERSWAP_PROTOCOL_VERSION {
-		swap.CancelMessage = "incompatible peerswap version"
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
+		return errors.New("incompatible peerswap version")
 	}
-
-	if swap.GetAmount()*1000 < services.policy.GetMinSwapAmountMsat() {
-		swap.CancelMessage = ErrMinimumSwapSize(services.policy.GetMinSwapAmountMsat()).Error()
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
+	// Compare in satoshis without multiplying an incoming amount.
+	minimum := services.policy.GetMinSwapAmountMsat()
+	if minimum > 0 && swap.GetAmount() <= (minimum-1)/1000 {
+		return ErrMinimumSwapSize(minimum)
 	}
+	if !services.policy.IsPeerAllowed(swap.PeerNodeId) {
+		return PeerNotAllowedError(swap.PeerNodeId)
+	}
+	if services.policy.IsPeerSuspicious(swap.PeerNodeId) {
+		return PeerIsSuspiciousError(swap.PeerNodeId)
+	}
+	return services.checkRequestNetwork(swap)
+}
 
+func (services *SwapServices) checkRequestNetwork(swap *SwapData) error {
+	if swap.GetChain() == l_btc_chain && !services.liquidEnabled {
+		return errors.New("lbtc swaps are not supported")
+	}
+	if swap.GetChain() == btc_chain && !services.bitcoinEnabled {
+		return errors.New("btc swaps are not supported")
+	}
 	_, wallet, _, err := services.getOnChainServices(swap.GetChain())
 	if err != nil {
+		return err
+	}
+	if asset := swap.GetAsset(); asset != "" && asset != wallet.GetAsset() {
+		return fmt.Errorf("invalid liquid asset %s", asset)
+	}
+	if network := swap.GetNetwork(); network != "" && network != wallet.GetNetwork() {
+		return fmt.Errorf("invalid bitcoin network %s", network)
+	}
+	return nil
+}
+
+// Execute checks policy again before running the receiver's first action.
+func (a CheckRequestWrapperAction) Execute(services *SwapServices, swap *SwapData) EventType {
+	if err := services.checkRequestPolicy(swap); err != nil {
+		swap.CancelMessage = err.Error()
+		var denied PeerNotAllowedError
+		var suspicious PeerIsSuspiciousError
+		if errors.As(err, &denied) || errors.As(err, &suspicious) {
+			swap.CancelMessage = fmt.Sprintf("peer %s not allowed to request swaps", swap.PeerNodeId)
+		}
+		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
+			Asset:           swap.GetChain(),
+			AmountSat:       swap.GetAmount(),
+			Type:            swap.GetType(),
+			RejectionReason: swap.CancelMessage,
+		})
 		return swap.HandleError(err)
 	}
-
-	if swap.GetAsset() != "" && swap.GetAsset() != wallet.GetAsset() {
-		swap.CancelMessage = fmt.Sprintf("invalid liquid asset %s", swap.GetAsset())
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
-	}
-
-	if swap.GetNetwork() != "" && swap.GetNetwork() != wallet.GetNetwork() {
-		swap.CancelMessage = fmt.Sprintf("invalid bitcoin network %s", swap.GetNetwork())
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(errors.New(swap.CancelMessage))
-	}
-
-	if !services.policy.IsPeerAllowed(swap.PeerNodeId) {
-		swap.CancelMessage = fmt.Sprintf("peer %s not allowed to request swaps", swap.PeerNodeId)
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(PeerNotAllowedError(swap.PeerNodeId))
-	}
-
-	if services.policy.IsPeerSuspicious(swap.PeerNodeId) {
-		swap.CancelMessage = fmt.Sprintf("peer %s not allowed to request swaps", swap.PeerNodeId)
-		services.requestedSwapsStore.Add(swap.PeerNodeId, RequestedSwap{
-			Asset:           swap.GetChain(),
-			AmountSat:       swap.GetAmount(),
-			Type:            swap.GetType(),
-			RejectionReason: swap.CancelMessage,
-		})
-		return swap.HandleError(PeerIsSuspiciousError(swap.PeerNodeId))
-	}
-
-	// Call next Action
 	return a.next.Execute(services, swap)
 }
 

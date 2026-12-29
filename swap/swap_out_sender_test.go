@@ -286,6 +286,10 @@ func (d *dummyLightningClient) Implementation() string {
 	return "dummy"
 }
 
+func (*dummyLightningClient) HasChannel(string, string) (bool, error) {
+	return true, nil
+}
+
 func (d *dummyLightningClient) SpendableMsat(scid string) (uint64, error) {
 	d.spendableMsatCalled++
 	return math.MaxUint64, nil

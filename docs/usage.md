@@ -261,17 +261,31 @@ pscli listactiveswaps --page_size 100
 pscli listactiveswaps --page_size 100 --page_token "<next_page_token from previous response>"
 ```
 
-`listswaprequests` - Lists rejected swaps requested by peer nodes.
+`listswaprequests` shows the rejection history your node has saved for incoming swap requests.
 
-Example output:
+- `lightning-cli peerswap-listswaprequests` groups counts and total amounts by peer, swap direction and asset.
+- `pscli listswaprequests` lists individual requests by peer, including the recorded rejection reason.
+
+PeerSwap does not record requests that fail the initial checks. For example,
+it skips requests when new swaps are disabled, when the allowlist blocks the
+peer, or when it cannot verify an active channel with that peer. The list
+can be empty even if peers have sent requests.
+
+PeerSwap still records a rejection if a request passes the initial checks
+but fails the later policy check. Entries saved before the upgrade remain
+visible. See the [upgrade guide](./upgrade.md#incoming-swap-requests) for
+changes to cancellation messages and custom Lightning clients.
+
+In this example, CLN shows three rejected BTC swap-out requests from one peer.
+
 ```json
 [
    {
       "node_id": "...",
       "requests": {
-         "swap out": {
-            "lbtc": {
-               "total_amount_sat": 3600,
+         "swap_out": {
+            "btc": {
+               "total_amount_sat": 300000,
                "n_requests": 3
             }
          }
